@@ -1,0 +1,43 @@
+{
+  "identifier" : "E2B38A5F",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "0.99",
+      "familyShareable" : true,
+      "internalID" : "9012384712",
+      "localizations" : [
+        {
+          "description" : "解锁全部 19+ 种加密代币与全球法币任意搭配、自定义专属头像与水印",
+          "displayName" : "三观计算器 Pro 终身版",
+          "locale" : "zh_CN"
+        },
+        {
+          "description" : "Unlock all 19+ cryptos & fiats customization and personalized avatar",
+          "displayName" : "ValuesCalc Pro Lifetime",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.qgg.valuescalc.pro.lifetime",
+      "referenceName" : "ValuesCalc Pro Lifetime",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_failTransactionsEnabled" : false,
+    "_locale" : "zh_CN",
+    "_storefront" : "CHN",
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}

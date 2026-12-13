@@ -32,9 +32,10 @@ public struct ProPaywallView: View {
                 .padding(.top, 16)
 
                 VStack(alignment: .leading, spacing: 14) {
-                    featureRow(icon: "slider.horizontal.3", title: "任意币种自由自选", desc: "19+ 种加密代币与全球法币任意自由组合排列，打造个人专属看板")
+                    featureRow(icon: "slider.horizontal.3", title: "任意币种自由自选", desc: "10 个主流币种 + 全球 160+ 法币任意自由组合排列，打造个人专属看板")
+                    featureRow(icon: "magnifyingglass", title: "自定义代币实时价", desc: "搜索任意代币（PEPE、ARB、ONDO…）按 CoinGecko 实时价添加")
+                    featureRow(icon: "shippingbox", title: "自定义实物锚点", desc: "名称 + Emoji + 单价，把奶茶、显卡、机票都变成你的计价单位")
                     featureRow(icon: "photo.badge.checkmark", title: "高清无水印分享图", desc: "一键导出个性化带图对比海报，支持自定义水印与推特主页直达")
-                    featureRow(icon: "bolt.badge.clock", title: "优先毫秒级汇率同步", desc: "解锁聚合深度行情源与后续新增的更多 L2 代币与专链生态支持")
                     featureRow(icon: "person.2.badge.key", title: "支持家人共享", desc: "一次购买，同一个家庭组内所有设备均可直接免费同步解锁")
                 }
                 .padding(.horizontal, 16)

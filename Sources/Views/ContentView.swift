@@ -2,15 +2,18 @@ import SwiftUI
 import UIKit
 
 public struct ContentView: View {
-    @EnvironmentObject private var rateService: ExchangeRateService
+    @EnvironmentObject private var currencyService: CurrencyService
+    @EnvironmentObject private var unitStore: UnitStore
     @EnvironmentObject private var storeManager: StoreManager
 
-    @State private var rowCodes: [String] = Currency.defaultCodes
-    @State private var activeIndex: Int = 0
-    @State private var activeExpression: String = ""
+    @AppStorage("vc_appearance") private var appearance: String = "light"
+    @AppStorage("vc_last_expr") private var activeExpression: String = ""
+    @AppStorage("vc_preset") private var presetIndex: Int = 0
 
-    @State private var showCurrencyPicker: Bool = false
-    @State private var selectingRowIndex: Int = 0
+    @State private var activeIndex: Int = 0
+
+    @State private var showPicker: Bool = false
+    @State private var pickerRowIndex: Int = 0
 
     @State private var showPaywall: Bool = false
     @State private var showShareSheet: Bool = false
@@ -19,20 +22,27 @@ public struct ContentView: View {
 
     public init() {}
 
+    private var presets: [(name: String, codes: [String])] {
+        [
+            ("常用", UnitCatalog.defaultRowCodes),
+            ("出行", UnitCatalog.travelRowCodes),
+            ("三观", UnitCatalog.funRowCodes)
+        ]
+    }
+
     public var body: some View {
         NavigationStack {
             VStack(spacing: 10) {
-                // Top header
                 topHeader
 
-                // Currency rows
                 VStack(spacing: 6) {
-                    ForEach(0..<rowCodes.count, id: \.self) { idx in
-                        let curr = Currency.find(rowCodes[idx])
-                        CurrencyRowView(
-                            currency: curr,
+                    ForEach(0..<UnitCatalog.rowCodeCount, id: \.self) { idx in
+                        let unit = unitStore.unit(for: rowCode(at: idx))
+                        UnitRowView(
+                            unit: unit,
                             displayValue: displayValue(for: idx),
                             isActive: idx == activeIndex,
+                            isLocked: isLocked(unit),
                             onSelectRow: {
                                 if activeIndex != idx {
                                     let currentVal = numericValue(for: idx)
@@ -40,9 +50,9 @@ public struct ContentView: View {
                                     activeExpression = currentVal != nil ? String(currentVal!) : ""
                                 }
                             },
-                            onChangeCurrency: {
-                                selectingRowIndex = idx
-                                showCurrencyPicker = true
+                            onChangeUnit: {
+                                pickerRowIndex = idx
+                                showPicker = true
                             }
                         )
                     }
@@ -51,18 +61,16 @@ public struct ContentView: View {
 
                 Spacer(minLength: 4)
 
-                // Keypad
                 KeypadView { key in
                     handleKeypad(key)
                 }
                 .padding(.horizontal, 14)
 
-                // Footer Actions
                 HStack(spacing: 10) {
-                    Button(action: togglePreset) {
+                    Button(action: cyclePreset) {
                         HStack(spacing: 4) {
                             Image(systemName: "arrow.triangle.2.circlepath")
-                            Text("常用预设")
+                            Text(presets[safePresetIndex].name + "预设")
                         }
                         .font(.system(size: 13, weight: .semibold))
                         .frame(maxWidth: .infinity)
@@ -112,8 +120,24 @@ public struct ContentView: View {
                 .padding(.bottom, 8)
             }
             .background(Color(UIColor.systemGroupedBackground))
-            .sheet(isPresented: $showCurrencyPicker) {
-                currencyPickerSheet
+            .task {
+                currencyService.applyFixedPrices(unitStore.allUnits)
+                await currencyService.fetchRates()
+                currencyService.applyFixedPrices(unitStore.allUnits)
+            }
+            .sheet(isPresented: $showPicker) {
+                UnitPickerView(
+                    rowIndex: pickerRowIndex,
+                    onSelect: { unit in
+                        showToast("已选择 \(unit.displayLabel)")
+                    },
+                    onRequestPro: {
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 420_000_000)
+                            showPaywall = true
+                        }
+                    }
+                )
             }
             .sheet(isPresented: $showPaywall) {
                 ProPaywallView()
@@ -138,6 +162,15 @@ public struct ContentView: View {
             }
             .animation(.easeInOut(duration: 0.2), value: toastMessage)
         }
+        .preferredColorScheme(isDark ? .dark : .light)
+    }
+
+    private var isDark: Bool {
+        appearance == "dark"
+    }
+
+    private var safePresetIndex: Int {
+        min(max(presetIndex, 0), presets.count - 1)
     }
 
     private var topHeader: some View {
@@ -171,18 +204,32 @@ public struct ContentView: View {
 
                 HStack(spacing: 5) {
                     Circle()
-                        .fill(rateService.isLoading ? Color.orange : Color.green)
+                        .fill(currencyService.isLoading ? Color.orange : (currencyService.isOffline ? Color.gray : Color.green))
                         .frame(width: 6, height: 6)
 
-                    Text(rateService.statusMessage)
+                    Text(currencyService.statusMessage)
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(.secondary)
+                        .lineLimit(1)
                 }
             }
 
-            Spacer()
+            Spacer(minLength: 4)
 
             HStack(spacing: 8) {
+                Button(action: toggleAppearance) {
+                    Image(systemName: isDark ? "sun.max.fill" : "moon.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(width: 34, height: 34)
+                        .background(Color(UIColor.secondarySystemGroupedBackground))
+                        .foregroundColor(.primary)
+                        .cornerRadius(9)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9)
+                                .stroke(Color(UIColor.separator).opacity(0.3), lineWidth: 1)
+                        )
+                }
+
                 if let url = URL(string: "https://x.com/Qgg1688") {
                     Link(destination: url) {
                         Text("𝕏")
@@ -198,12 +245,7 @@ public struct ContentView: View {
                     }
                 }
 
-                Button(action: {
-                    Task {
-                        await rateService.fetchRates()
-                        showToast("汇率已更新")
-                    }
-                }) {
+                Button(action: refreshRates) {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 13, weight: .semibold))
                         .frame(width: 34, height: 34)
@@ -221,71 +263,18 @@ public struct ContentView: View {
         .padding(.top, 4)
     }
 
-    private var currencyPickerSheet: some View {
-        NavigationStack {
-            List(Currency.allCurrencies) { item in
-                Button(action: {
-                    if !storeManager.isPro && !Currency.defaultCodes.contains(item.code) && !Currency.altCodes.contains(item.code) {
-                        showCurrencyPicker = false
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                            showPaywall = true
-                        }
-                        return
-                    }
-                    rowCodes[selectingRowIndex] = item.code
-                    showCurrencyPicker = false
-                }) {
-                    HStack(spacing: 12) {
-                        Circle()
-                            .fill(item.color)
-                            .frame(width: 28, height: 28)
-                            .overlay(
-                                Text(item.tag)
-                                    .font(.system(size: 13, weight: .black))
-                                    .foregroundColor(.white)
-                            )
+    // MARK: - Data
 
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(item.code)
-                                    .font(.system(size: 15, weight: .bold))
-                                    .foregroundColor(.primary)
-
-                                if !storeManager.isPro && !Currency.defaultCodes.contains(item.code) && !Currency.altCodes.contains(item.code) {
-                                    Text("PRO")
-                                        .font(.system(size: 9, weight: .black))
-                                        .padding(.horizontal, 4)
-                                        .padding(.vertical, 1)
-                                        .background(Color.orange.opacity(0.2))
-                                        .foregroundColor(.orange)
-                                        .clipShape(Capsule())
-                                }
-                            }
-                            Text(item.name)
-                                .font(.system(size: 12))
-                                .foregroundColor(.secondary)
-                        }
-
-                        Spacer()
-
-                        if rowCodes[selectingRowIndex] == item.code {
-                            Image(systemName: "checkmark")
-                                .foregroundColor(.orange)
-                                .font(.system(size: 14, weight: .bold))
-                        }
-                    }
-                }
-            }
-            .navigationTitle("选择单位")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") {
-                        showCurrencyPicker = false
-                    }
-                }
-            }
+    private func rowCode(at index: Int) -> String {
+        guard unitStore.rowCodes.indices.contains(index) else {
+            return UnitCatalog.defaultRowCodes[min(index, UnitCatalog.defaultRowCodes.count - 1)]
         }
+        return unitStore.rowCodes[index]
+    }
+
+    private func isLocked(_ unit: UnitItem) -> Bool {
+        if storeManager.isPro { return false }
+        return !unitStore.isFree(unit)
     }
 
     private func displayValue(for idx: Int) -> String {
@@ -295,13 +284,13 @@ public struct ContentView: View {
         guard let activeVal = ExpressionEvaluator.evaluate(activeExpression) else {
             return ""
         }
-        let fromCode = rowCodes[activeIndex]
-        let toCode = rowCodes[idx]
-        guard let converted = rateService.convert(amount: activeVal, from: fromCode, to: toCode) else {
+        let fromCode = rowCode(at: activeIndex)
+        let toCode = rowCode(at: idx)
+        guard let converted = currencyService.convert(amount: activeVal, from: fromCode, to: toCode) else {
             return ""
         }
-        let curr = Currency.find(toCode)
-        return ExpressionEvaluator.format(converted, decimalPlaces: curr.decimalPlaces)
+        let unit = unitStore.unit(for: toCode)
+        return ExpressionEvaluator.format(converted, decimalPlaces: unit.decimalPlaces)
     }
 
     private func numericValue(for idx: Int) -> Double? {
@@ -311,6 +300,8 @@ public struct ContentView: View {
         let str = displayValue(for: idx)
         return ExpressionEvaluator.evaluate(str)
     }
+
+    // MARK: - Actions
 
     private func handleKeypad(_ key: String) {
         if key == "C" {
@@ -334,21 +325,30 @@ public struct ContentView: View {
         }
     }
 
-    private func togglePreset() {
-        if rowCodes == Currency.defaultCodes {
-            rowCodes = Currency.altCodes
-            showToast("已切换 OKB / USDT 预设")
-        } else {
-            rowCodes = Currency.defaultCodes
-            showToast("已切回 BTC / SOL / BNB 预设")
+    private func cyclePreset() {
+        let next = (safePresetIndex + 1) % presets.count
+        presetIndex = next
+        unitStore.applyPreset(presets[next].codes)
+        showToast("已切换：\(presets[next].name)预设")
+    }
+
+    private func toggleAppearance() {
+        appearance = isDark ? "light" : "dark"
+    }
+
+    private func refreshRates() {
+        Task { @MainActor in
+            await currencyService.fetchRates()
+            currencyService.applyFixedPrices(unitStore.allUnits)
+            showToast(currencyService.isOffline ? "离线：使用内置汇率" : "汇率已更新")
         }
     }
 
     private func triggerShare() {
-        let currs = rowCodes.map { Currency.find($0) }
-        let values = (0..<rowCodes.count).map { displayValue(for: $0) }
-        let card = ShareCardView(rowCurrencies: currs, rowValues: values, activeIndex: activeIndex)
-        if let img = MainActor.assumeIsolated({ card.renderAsImage() }) {
+        let units = (0..<UnitCatalog.rowCodeCount).map { unitStore.unit(for: rowCode(at: $0)) }
+        let values = (0..<UnitCatalog.rowCodeCount).map { displayValue(for: $0) }
+        let card = ShareCardView(rowUnits: units, rowValues: values, activeIndex: activeIndex)
+        if let img = card.renderAsImage() {
             self.shareImage = img
             self.showShareSheet = true
         } else {
@@ -358,7 +358,8 @@ public struct ContentView: View {
 
     private func showToast(_ msg: String) {
         toastMessage = msg
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
             if toastMessage == msg {
                 toastMessage = nil
             }

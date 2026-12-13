@@ -4,8 +4,6 @@ import UIKit
 public struct KeypadView: View {
     public let onKey: (String) -> Void
 
-    private let generator = UIImpactFeedbackGenerator(style: .light)
-
     public init(onKey: @escaping (String) -> Void) {
         self.onKey = onKey
     }
@@ -38,8 +36,8 @@ public struct KeypadView: View {
             }
             HStack(spacing: 7) {
                 keyButton("0")
-                keyButton("00")
-                keyButton("=", role: .equals, span: 2)
+                keyButton("00", rawKey: "00")
+                keyButton("=", role: .equals)
             }
         }
     }
@@ -48,9 +46,9 @@ public struct KeypadView: View {
         case normal, operation, equals
     }
 
-    private func keyButton(_ label: String, rawKey: String? = nil, role: KeyRole = .normal, span: Int = 1) -> some View {
+    private func keyButton(_ label: String, rawKey: String? = nil, role: KeyRole = .normal) -> some View {
         Button(action: {
-            generator.impactOccurred()
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
             onKey(rawKey ?? label)
         }) {
             Text(label)
@@ -66,7 +64,6 @@ public struct KeypadView: View {
                 )
         }
         .buttonStyle(KeypadButtonStyle())
-        .frame(maxWidth: span == 2 ? .infinity : nil)
     }
 
     private func background(for role: KeyRole) -> Color {

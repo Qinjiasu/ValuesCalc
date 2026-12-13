@@ -2,12 +2,12 @@ import SwiftUI
 import UIKit
 
 public struct ShareCardView: View {
-    public let rowCurrencies: [Currency]
+    public let rowUnits: [UnitItem]
     public let rowValues: [String]
     public let activeIndex: Int
 
-    public init(rowCurrencies: [Currency], rowValues: [String], activeIndex: Int) {
-        self.rowCurrencies = rowCurrencies
+    public init(rowUnits: [UnitItem], rowValues: [String], activeIndex: Int) {
+        self.rowUnits = rowUnits
         self.rowValues = rowValues
         self.activeIndex = activeIndex
     }
@@ -39,28 +39,23 @@ public struct ShareCardView: View {
             }
 
             VStack(spacing: 8) {
-                ForEach(0..<rowCurrencies.count, id: \.self) { idx in
-                    let curr = rowCurrencies[idx]
+                ForEach(0..<rowUnits.count, id: \.self) { idx in
+                    let unit = rowUnits[idx]
                     let val = idx < rowValues.count ? rowValues[idx] : "0"
                     let isAct = (idx == activeIndex)
 
                     HStack {
                         HStack(spacing: 8) {
-                            Circle()
-                                .fill(curr.color)
-                                .frame(width: 22, height: 22)
-                                .overlay(
-                                    Text(curr.tag)
-                                        .font(.system(size: 11, weight: .black))
-                                        .foregroundColor(.white)
-                                )
+                            UnitBadge(unit: unit, size: 22)
 
-                            Text(curr.code + " · " + curr.name)
+                            Text(unit.displayLabel + " · " + unit.name)
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundColor(.primary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
                         }
 
-                        Spacer()
+                        Spacer(minLength: 8)
 
                         Text(val.isEmpty ? "0" : val)
                             .font(.system(size: 16, weight: .semibold, design: .monospaced))

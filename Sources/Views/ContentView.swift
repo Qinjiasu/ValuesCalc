@@ -348,7 +348,7 @@ public struct ContentView: View {
         let currs = rowCodes.map { Currency.find($0) }
         let values = (0..<rowCodes.count).map { displayValue(for: $0) }
         let card = ShareCardView(rowCurrencies: currs, rowValues: values, activeIndex: activeIndex)
-        if let img = card.renderAsImage() {
+        if let img = MainActor.assumeIsolated({ card.renderAsImage() }) {
             self.shareImage = img
             self.showShareSheet = true
         } else {

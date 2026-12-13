@@ -12,7 +12,7 @@ public final class StoreManager: ObservableObject {
     @Published public var isPurchasing: Bool = false
     @Published public var errorMessage: String? = nil
 
-    private var transactionListener: Task<Void, Error>? = nil
+    private var transactionListener: Task<Void, Never>? = nil
 
     public init() {
         transactionListener = listenForTransactions()
@@ -20,10 +20,6 @@ public final class StoreManager: ObservableObject {
             await loadProducts()
             await updatePurchasedStatus()
         }
-    }
-
-    deinit {
-        transactionListener?.cancel()
     }
 
     public func loadProducts() async {
@@ -55,7 +51,7 @@ public final class StoreManager: ObservableObject {
             let result = try await product.purchase()
             switch result {
             case .success(let verification):
-                let transaction = try checkVerified(verification)
+                let transaction = try Self.checkVerified(verification)
                 await transaction.finish()
                 self.isPro = true
                 return true
@@ -87,7 +83,7 @@ public final class StoreManager: ObservableObject {
         var purchased = false
         for await result in Transaction.currentEntitlements {
             do {
-                let transaction = try checkVerified(result)
+                let transaction = try Self.checkVerified(result)
                 if transaction.productID == Self.proLifetimeProductID {
                     purchased = true
                     break
@@ -99,11 +95,11 @@ public final class StoreManager: ObservableObject {
         self.isPro = purchased
     }
 
-    private func listenForTransactions() -> Task<Void, Error> {
-        Task.detached {
+    private func listenForTransactions() -> Task<Void, Never> {
+        Task {
             for await result in Transaction.updates {
                 do {
-                    let transaction = try self.checkVerified(result)
+                    let transaction = try Self.checkVerified(result)
                     await transaction.finish()
                     await self.updatePurchasedStatus()
                 } catch {
@@ -113,7 +109,7 @@ public final class StoreManager: ObservableObject {
         }
     }
 
-    private func checkVerified<T>(_ result: VerificationResult<T>) throws -> T {
+    nonisolated private static func checkVerified<T>(_ result: VerificationResult<T>) throws -> T {
         switch result {
         case .unverified(_, let error):
             throw error

@@ -1,17 +1,52 @@
 #!/usr/bin/env bash
-set -euo pipefail
+# Build, sign and upload all 4 iOS apps to App Store Connect / TestFlight.
+# Requires: SIGNING_KEY secret (passphrase of scripts/signing_bundle.tar.gz.enc).
+# Optional: scripts/APPS.txt (or APPS env) with a comma list to build a subset,
+#           BUILD_NUMBER to override the build number.
+set -uo pipefail
+
+log()  { printf '%s\n' "$*"; }
+die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
 SIGNING_KEY="$(printf '%s' "${SIGNING_KEY:-}" | tr -d '[:space:]')"
-if [ -z "$SIGNING_KEY" ]; then
-  echo "ERROR: SIGNING_KEY secret is not set"
-  exit 1
-fi
+[ -n "$SIGNING_KEY" ] || die "SIGNING_KEY secret is not set"
 export SIGNING_KEY
 
-ROOT_DIR="$(pwd)"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK_DIR="/tmp/apple-signing"
 KEYCHAIN_PATH="/tmp/build.keychain-db"
 KEYCHAIN_PASS="ci-temp-keychain-pass"
+CLONE_BASE="/tmp/other-repos"
+
+# --- Xcode: App Store Connect only accepts builds made with the iOS 26 SDK (Xcode 26+) ---
+select_xcode() {
+  local candidate
+  for candidate in 26.3 26.2 26.1.1 26.1 26.0.1 26.0; do
+    if [ -d "/Applications/Xcode_${candidate}.app" ]; then
+      log "Selecting /Applications/Xcode_${candidate}.app"
+      sudo xcode-select -s "/Applications/Xcode_${candidate}.app/Contents/Developer" && return 0
+    fi
+  done
+  if /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -version 2>/dev/null | head -n1 | grep -q 'Xcode 26'; then
+    log "Selecting /Applications/Xcode.app (already 26.x)"
+    sudo xcode-select -s /Applications/Xcode.app/Contents/Developer && return 0
+  fi
+  log "WARNING: no Xcode 26 found on this runner"
+  return 1
+}
+select_xcode || true
+
+# Unique, always increasing build number: run 42 attempt 1 -> 421, attempt 2 -> 422
+if [ -z "${BUILD_NUMBER:-}" ]; then
+  BUILD_NUMBER="$(( ${GITHUB_RUN_NUMBER:-1} * 10 + ${GITHUB_RUN_ATTEMPT:-1} ))"
+fi
+
+log "== Toolchain in use =="
+xcodebuild -version || die "xcodebuild not available"
+xcrun --sdk iphoneos --show-sdk-version || true
+xcodebuild -version | head -n1 | grep -q 'Xcode 26' || \
+  log "WARNING: not on Xcode 26 — App Store Connect will reject the upload (needs the iOS 26 SDK)"
+log "BUILD_NUMBER=$BUILD_NUMBER"
 
 cleanup() {
   security delete-keychain "$KEYCHAIN_PATH" >/dev/null 2>&1 || true
@@ -19,54 +54,86 @@ cleanup() {
 }
 trap cleanup EXIT
 
-rm -rf "$WORK_DIR"
-mkdir -p "$WORK_DIR"
+rm -rf "$WORK_DIR"; mkdir -p "$WORK_DIR"
 openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -md sha256 \
   -in "$ROOT_DIR/scripts/signing_bundle.tar.gz.enc" \
-  -pass "env:SIGNING_KEY" | tar -xz -C "$WORK_DIR"
+  -pass "env:SIGNING_KEY" | tar -xz -C "$WORK_DIR" \
+  || die "Could not decrypt signing bundle (check SIGNING_KEY)"
 
-TEAM_ID="$(cat "$WORK_DIR/team_id.txt" | tr -d '[:space:]')"
-KEY_ID="$(cat "$WORK_DIR/key_id.txt" | tr -d '[:space:]')"
-ISSUER_ID="$(cat "$WORK_DIR/issuer_id.txt" | tr -d '[:space:]')"
+TEAM_ID="$(tr -d '[:space:]' < "$WORK_DIR/team_id.txt")"
+KEY_ID="$(tr -d '[:space:]' < "$WORK_DIR/key_id.txt")"
+ISSUER_ID="$(tr -d '[:space:]' < "$WORK_DIR/issuer_id.txt")"
 P12_PASS="$(cat "$WORK_DIR/p12_pass.txt")"
+log "TEAM_ID=$TEAM_ID KEY_ID=$KEY_ID"
 
-# Setup temporary keychain
+# --- temporary keychain with the distribution certificate ---
 security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
 security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
 security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
 security import "$WORK_DIR/dist.p12" -P "$P12_PASS" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH" >/dev/null
 security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
 
-# Install provisioning profiles by UUID
+# --- provisioning profiles ---
 mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
 for prof in "$WORK_DIR"/profiles/*.mobileprovision; do
   uuid=$(security cms -D -i "$prof" | plutil -extract UUID raw -)
   cp "$prof" "$HOME/Library/MobileDevice/Provisioning Profiles/${uuid}.mobileprovision"
-  echo "Installed profile $prof -> ${uuid}.mobileprovision"
+  log "Installed profile $(basename "$prof") -> ${uuid}.mobileprovision"
 done
 
-# Install App Store Connect API key for altool
+# --- App Store Connect API key for altool ---
 mkdir -p "$HOME/.appstoreconnect/private_keys"
 cp "$WORK_DIR/AuthKey_${KEY_ID}.p8" "$HOME/.appstoreconnect/private_keys/AuthKey_${KEY_ID}.p8"
 
-# Ensure xcodegen is installed
+# --- tooling ---
 if ! command -v xcodegen >/dev/null 2>&1; then
-  brew install xcodegen
+  log "Installing xcodegen..."
+  brew install xcodegen >/dev/null 2>&1 || die "brew install xcodegen failed"
 fi
+xcodegen --version
+
+bundle_id_for() {
+  case "$1" in
+    ValuesCalc) echo "com.qgg.valuescalc" ;;
+    SlimClip)   echo "com.qgg.slimclip" ;;
+    SnapBox)    echo "com.qgg.snapbox" ;;
+    DropLedger) echo "com.qgg.dropledger" ;;
+  esac
+}
+
+repo_for() {
+  case "$1" in
+    ValuesCalc) echo "$ROOT_DIR" ;;
+    *)          echo "$CLONE_BASE/$1" ;;
+  esac
+}
+
+upload_ipa() {
+  local name="$1" ipa="$2" attempt
+  for attempt in 1 2 3; do
+    log "Uploading $name (attempt $attempt/3)..."
+    if xcrun altool --upload-app --type ios -f "$ipa" \
+         --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"; then
+      return 0
+    fi
+    [ "$attempt" -lt 3 ] && sleep $((attempt * 20))
+  done
+  return 1
+}
 
 build_and_upload() {
-  local name="$1"
-  local repo_dir="$2"
-  local bundle_id="$3"
-  local profile_name="$4"
+  local name="$1" repo_dir bundle_id profile_name
+  bundle_id="$(bundle_id_for "$name")"
+  profile_name="$name AppStore"
+  repo_dir="$(repo_for "$name")"
 
-  echo "=========================================="
-  echo "Building & Uploading: $name ($bundle_id)"
-  echo "=========================================="
+  log "=========================================="
+  log "Building & Uploading: $name ($bundle_id)"
+  log "=========================================="
+  cd "$repo_dir" || return 1
 
-  cd "$repo_dir"
-  xcodegen generate
+  xcodegen generate || { log "xcodegen failed for $name"; return 1; }
 
   local archive_path="/tmp/build-${name}.xcarchive"
   local export_dir="/tmp/export-${name}"
@@ -82,7 +149,10 @@ build_and_upload() {
     CODE_SIGN_STYLE=Manual \
     DEVELOPMENT_TEAM="$TEAM_ID" \
     CODE_SIGN_IDENTITY="Apple Distribution" \
-    PROVISIONING_PROFILE_SPECIFIER="$profile_name"
+    PROVISIONING_PROFILE_SPECIFIER="$profile_name" \
+    OTHER_CODE_SIGN_FLAGS="--timestamp" \
+    CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+    || { log "ARCHIVE FAILED for $name"; return 1; }
 
   cat > "$export_plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -104,6 +174,8 @@ build_and_upload() {
   </dict>
   <key>uploadSymbols</key>
   <true/>
+  <key>stripSwiftSymbols</key>
+  <true/>
 </dict>
 </plist>
 EOF
@@ -111,40 +183,59 @@ EOF
   xcodebuild -exportArchive \
     -archivePath "$archive_path" \
     -exportOptionsPlist "$export_plist" \
-    -exportPath "$export_dir"
+    -exportPath "$export_dir" \
+    || { log "EXPORT FAILED for $name"; return 1; }
 
   local ipa_path
-  ipa_path="$(find "$export_dir" -name '*.ipa' | head -n 1)"
-  if [ -z "$ipa_path" ]; then
-    echo "ERROR: No .ipa produced for $name"
-    exit 1
-  fi
-  echo "Exported IPA: $ipa_path"
+  ipa_path="$(find "$export_dir" -maxdepth 2 -name '*.ipa' | head -n 1)"
+  [ -n "$ipa_path" ] || { log "No .ipa produced for $name"; return 1; }
+  log "Exported IPA: $ipa_path"
 
-  xcrun altool --upload-app \
-    --type ios \
-    -f "$ipa_path" \
-    --apiKey "$KEY_ID" \
-    --apiIssuer "$ISSUER_ID"
-
-  echo "Uploaded $name to App Store Connect!"
+  upload_ipa "$name" "$ipa_path" || { log "UPLOAD FAILED for $name"; return 1; }
+  log "Uploaded $name to App Store Connect (build $BUILD_NUMBER)"
+  return 0
 }
 
-# 1. ValuesCalc (current repo)
-build_and_upload "ValuesCalc" "$ROOT_DIR" "com.qgg.valuescalc" "ValuesCalc AppStore"
+# ---- select apps ----
+ALL_APPS=(ValuesCalc SlimClip SnapBox DropLedger)
+# A subset can be requested without touching the workflow: put names in scripts/APPS.txt
+if [ -z "${APPS:-}" ] && [ -f "$ROOT_DIR/scripts/APPS.txt" ]; then
+  APPS="$(tr -d '[:space:]' < "$ROOT_DIR/scripts/APPS.txt")"
+fi
+if [ -n "${APPS:-}" ] && [ "${APPS}" != "all" ]; then
+  IFS=',' read -r -a SELECTED <<< "$APPS"
+else
+  SELECTED=("${ALL_APPS[@]}")
+fi
 
-# 2-4. Clone and build SlimClip, SnapBox, DropLedger
-CLONE_BASE="/tmp/other-repos"
-rm -rf "$CLONE_BASE"
-mkdir -p "$CLONE_BASE"
+results=(); failed=()
+for app in "${SELECTED[@]}"; do
+  app="$(printf '%s' "$app" | tr -d '[:space:]')"
+  [ -n "$app" ] || continue
 
-git clone --depth 1 https://github.com/Qinjiasu/SlimClip.git "$CLONE_BASE/SlimClip"
-build_and_upload "SlimClip" "$CLONE_BASE/SlimClip" "com.qgg.slimclip" "SlimClip AppStore"
+  if [ "$app" != "ValuesCalc" ]; then
+    mkdir -p "$CLONE_BASE"
+    rm -rf "$CLONE_BASE/$app"
+    log "Cloning Qinjiasu/$app ..."
+    if git clone --depth 1 "https://github.com/Qinjiasu/$app.git" "$CLONE_BASE/$app"; then :; else
+      results+=("FAIL   $app (clone)"); failed+=("$app"); continue
+    fi
+  fi
 
-git clone --depth 1 https://github.com/Qinjiasu/SnapBox.git "$CLONE_BASE/SnapBox"
-build_and_upload "SnapBox" "$CLONE_BASE/SnapBox" "com.qgg.snapbox" "SnapBox AppStore"
+  if ( build_and_upload "$app" ); then
+    results+=("PASS   $app")
+  else
+    results+=("FAIL   $app"); failed+=("$app")
+  fi
+done
 
-git clone --depth 1 https://github.com/Qinjiasu/DropLedger.git "$CLONE_BASE/DropLedger"
-build_and_upload "DropLedger" "$CLONE_BASE/DropLedger" "com.qgg.dropledger" "DropLedger AppStore"
+log ""
+log "================ SUMMARY (build $BUILD_NUMBER) ================"
+for r in "${results[@]}"; do log "$r"; done
+log "=============================================================="
 
-echo "ALL 4 APPS SIGNED AND UPLOADED TO TESTFLIGHT!"
+if [ ${#failed[@]} -gt 0 ]; then
+  log "FAILED apps: ${failed[*]}"
+  exit 1
+fi
+log "ALL ${#results[@]} APPS SIGNED AND UPLOADED TO TESTFLIGHT!"

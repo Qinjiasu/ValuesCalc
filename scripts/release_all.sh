@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ -z "${SIGNING_KEY:-}" ]; then
+SIGNING_KEY="$(printf '%s' "${SIGNING_KEY:-}" | tr -d '[:space:]')"
+if [ -z "$SIGNING_KEY" ]; then
   echo "ERROR: SIGNING_KEY secret is not set"
   exit 1
 fi
+export SIGNING_KEY
 
 ROOT_DIR="$(pwd)"
 WORK_DIR="/tmp/apple-signing"
@@ -19,7 +21,7 @@ trap cleanup EXIT
 
 rm -rf "$WORK_DIR"
 mkdir -p "$WORK_DIR"
-openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 \
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -md sha256 \
   -in "$ROOT_DIR/scripts/signing_bundle.tar.gz.enc" \
   -pass "env:SIGNING_KEY" | tar -xz -C "$WORK_DIR"
 

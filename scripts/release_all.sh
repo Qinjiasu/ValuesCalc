@@ -211,6 +211,17 @@ EOF
   ( cd "$unzip_dir" && unzip -q "$ipa_path" )
   plutil -p "$unzip_dir/Payload/${name}.app/Info.plist" 2>/dev/null \
     | grep -E 'CFBundleShortVersionString|CFBundleVersion|CFBundleIdentifier' || true
+
+  # A repo that ships localised resources must end up with them in the bundle,
+  # otherwise the app silently falls back to base-language strings only.
+  log "--- localisations in the built app ---"
+  ( cd "$unzip_dir/Payload/${name}.app" && ls -1d *.lproj 2>/dev/null ) || log "(no .lproj folders in the bundle)"
+  if [ -d "$repo_dir/Resources/zh-Hans.lproj" ] \
+     && [ ! -f "$unzip_dir/Payload/${name}.app/zh-Hans.lproj/Localizable.strings" ]; then
+    log "LOCALISATION MISSING for $name: Resources/zh-Hans.lproj exists but the built app has no zh-Hans/Localizable.strings"
+    rm -rf "$unzip_dir"
+    return 1
+  fi
   rm -rf "$unzip_dir"
 
   upload_ipa "$name" "$ipa_path" || { log "UPLOAD FAILED for $name"; return 1; }

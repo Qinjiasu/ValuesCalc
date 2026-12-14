@@ -94,23 +94,27 @@ public final class CurrencyService: ObservableObject {
         statusMessage = "正在更新汇率…"
 
         var updated = ratesPerUSD
+        async let fiatTask = fetchFiatRatesWithFallback()
+        async let cryptoTask = fetchCryptoRatesWithFallback()
+
+        let fiatResponse = await fiatTask
+        let cryptoResponse = await cryptoTask
+
         var fiatOK = false
         var cryptoOK = false
 
-        if let fiatResponse = try? await fetchFiatRates() {
+        if let fiatResponse, !fiatResponse.isEmpty {
             for (code, value) in fiatResponse where value > 0 {
                 updated[code.uppercased()] = value
             }
-            fiatOK = !fiatResponse.isEmpty
+            fiatOK = true
         }
 
-        if let prices = try? await fetchSimplePrices(ids: Array(Self.coinGeckoIDs.keys)) {
-            for (id, usdPrice) in prices where usdPrice > 0 {
-                if let symbol = Self.coinGeckoIDs[id] {
-                    updated[symbol] = 1.0 / usdPrice
-                }
+        if let cryptoResponse, !cryptoResponse.isEmpty {
+            for (symbol, usdPrice) in cryptoResponse where usdPrice > 0 {
+                updated[symbol.uppercased()] = 1.0 / usdPrice
             }
-            cryptoOK = !prices.isEmpty
+            cryptoOK = true
         }
 
         self.ratesPerUSD = updated
@@ -145,13 +149,86 @@ public final class CurrencyService: ObservableObject {
         return usd * toRate
     }
 
+    private func fetchData(from url: URL, timeout: TimeInterval = 8) async throws -> Data {
+        var req = URLRequest(url: url, timeoutInterval: timeout)
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        let (data, response) = try await session.data(for: req)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw CurrencyServiceError.badResponse
+        }
+        return data
+    }
+
+    private func fetchFiatRatesWithFallback() async -> [String: Double]? {
+        if let rates = try? await fetchFiatRates(), !rates.isEmpty {
+            return rates
+        }
+        if let rates = try? await fetchJsDelivrRates(), !rates.isEmpty {
+            return rates
+        }
+        return nil
+    }
+
+    private func fetchCryptoRatesWithFallback() async -> [String: Double]? {
+        if let prices = try? await fetchSimplePrices(ids: Array(Self.coinGeckoIDs.keys)), !prices.isEmpty {
+            var mapped: [String: Double] = [:]
+            for (id, usdPrice) in prices where usdPrice > 0 {
+                if let symbol = Self.coinGeckoIDs[id] {
+                    mapped[symbol] = usdPrice
+                }
+            }
+            if !mapped.isEmpty { return mapped }
+        }
+        if let okx = try? await fetchOKXSpotPrices(), !okx.isEmpty {
+            return okx
+        }
+        if let jsd = try? await fetchJsDelivrRates() {
+            var mapped: [String: Double] = [:]
+            for symbol in Self.coinGeckoIDs.values {
+                if let perUSD = jsd[symbol.lowercased()], perUSD > 0 {
+                    mapped[symbol] = 1.0 / perUSD
+                }
+            }
+            if !mapped.isEmpty { return mapped }
+        }
+        return nil
+    }
+
     private func fetchFiatRates() async throws -> [String: Double] {
         guard let url = URL(string: "https://open.er-api.com/v6/latest/USD") else {
             throw CurrencyServiceError.badResponse
         }
-        let (data, _) = try await session.data(from: url)
+        let data = try await fetchData(from: url)
         let envelope = try JSONDecoder().decode(FiatRateEnvelope.self, from: data)
         return envelope.rates
+    }
+
+    private func fetchJsDelivrRates() async throws -> [String: Double] {
+        guard let url = URL(string: "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json") else {
+            throw CurrencyServiceError.badResponse
+        }
+        let data = try await fetchData(from: url)
+        let envelope = try JSONDecoder().decode(JsDelivrRateEnvelope.self, from: data)
+        return envelope.usd
+    }
+
+    private func fetchOKXSpotPrices() async throws -> [String: Double] {
+        guard let url = URL(string: "https://www.okx.com/api/v5/market/tickers?instType=SPOT") else {
+            throw CurrencyServiceError.badResponse
+        }
+        let data = try await fetchData(from: url)
+        let envelope = try JSONDecoder().decode(OKXTickerEnvelope.self, from: data)
+        let wanted = Set(Self.coinGeckoIDs.values)
+        var prices: [String: Double] = ["USDT": 1.0, "USDC": 1.0]
+        for item in envelope.data {
+            let parts = item.instId.split(separator: "-")
+            guard parts.count == 2, parts[1] == "USDT" else { continue }
+            let symbol = String(parts[0])
+            if wanted.contains(symbol), let px = Double(item.last), px > 0 {
+                prices[symbol] = px
+            }
+        }
+        return prices
     }
 
     private func fetchSimplePrices(ids: [String]) async throws -> [String: Double] {
@@ -227,6 +304,18 @@ public final class CurrencyService: ObservableObject {
 
 private struct FiatRateEnvelope: Decodable {
     let rates: [String: Double]
+}
+
+private struct JsDelivrRateEnvelope: Decodable {
+    let usd: [String: Double]
+}
+
+private struct OKXTickerEnvelope: Decodable {
+    struct Item: Decodable {
+        let instId: String
+        let last: String
+    }
+    let data: [Item]
 }
 
 private struct TokenSearchEnvelope: Decodable {

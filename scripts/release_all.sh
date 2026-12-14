@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build, sign and upload all 4 iOS apps to App Store Connect / TestFlight.
+# Build, sign and upload the iOS apps to App Store Connect / TestFlight.
+# Apps: ValuesCalc (this repo), SlimClip, SnapBox, DropLedger, BillPulse.
 # Requires: SIGNING_KEY secret (passphrase of scripts/signing_bundle.tar.gz.enc).
 # Optional: scripts/APPS.txt (or APPS env) with a comma list to build a subset,
 #           BUILD_NUMBER to override the build number.
@@ -99,6 +100,7 @@ bundle_id_for() {
     SlimClip)   echo "com.qgg.slimclip" ;;
     SnapBox)    echo "com.qgg.snapbox" ;;
     DropLedger) echo "com.qgg.dropledger" ;;
+    BillPulse)  echo "com.qgg.billpulse" ;;
   esac
 }
 
@@ -214,11 +216,21 @@ EOF
 
   # A repo that ships localised resources must end up with them in the bundle,
   # otherwise the app silently falls back to base-language strings only.
+  # Check every .strings the repo ships under Resources/<lang>.lproj, whatever it is called:
+  # SlimClip has Localizable.strings, the other apps only localise InfoPlist.strings.
   log "--- localisations in the built app ---"
   ( cd "$unzip_dir/Payload/${name}.app" && ls -1d *.lproj 2>/dev/null ) || log "(no .lproj folders in the bundle)"
-  if [ -d "$repo_dir/Resources/zh-Hans.lproj" ] \
-     && [ ! -f "$unzip_dir/Payload/${name}.app/zh-Hans.lproj/Localizable.strings" ]; then
-    log "LOCALISATION MISSING for $name: Resources/zh-Hans.lproj exists but the built app has no zh-Hans/Localizable.strings"
+  local lproj strings_file rel missing=""
+  for lproj in "$repo_dir"/Resources/*.lproj; do
+    [ -d "$lproj" ] || continue
+    for strings_file in "$lproj"/*.strings; do
+      [ -f "$strings_file" ] || continue
+      rel="$(basename "$lproj")/$(basename "$strings_file")"
+      [ -f "$unzip_dir/Payload/${name}.app/$rel" ] || missing="$missing $rel"
+    done
+  done
+  if [ -n "$missing" ]; then
+    log "LOCALISATION MISSING for $name: the built app has no$missing"
     rm -rf "$unzip_dir"
     return 1
   fi
@@ -230,7 +242,7 @@ EOF
 }
 
 # ---- select apps ----
-ALL_APPS=(ValuesCalc SlimClip SnapBox DropLedger)
+ALL_APPS=(ValuesCalc SlimClip SnapBox DropLedger BillPulse)
 # A subset can be requested without touching the workflow: put names in scripts/APPS.txt
 if [ -z "${APPS:-}" ] && [ -f "$ROOT_DIR/scripts/APPS.txt" ]; then
   APPS="$(tr -d '[:space:]' < "$ROOT_DIR/scripts/APPS.txt")"

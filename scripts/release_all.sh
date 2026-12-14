@@ -135,6 +135,10 @@ build_and_upload() {
 
   xcodegen generate || { log "xcodegen failed for $name"; return 1; }
 
+  log "--- resolved build settings for $name ---"
+  xcodebuild -project "${name}.xcodeproj" -scheme "$name" -configuration Release -showBuildSettings 2>/dev/null \
+    | grep -E ' (MARKETING_VERSION|CURRENT_PROJECT_VERSION|INFOPLIST_FILE|PRODUCT_BUNDLE_IDENTIFIER) = ' || true
+
   local archive_path="/tmp/build-${name}.xcarchive"
   local export_dir="/tmp/export-${name}"
   local export_plist="/tmp/ExportOptions-${name}.plist"
@@ -190,6 +194,14 @@ EOF
   ipa_path="$(find "$export_dir" -maxdepth 2 -name '*.ipa' | head -n 1)"
   [ -n "$ipa_path" ] || { log "No .ipa produced for $name"; return 1; }
   log "Exported IPA: $ipa_path"
+
+  log "--- version of the built app ---"
+  local unzip_dir="/tmp/unzip-${name}"
+  rm -rf "$unzip_dir"; mkdir -p "$unzip_dir"
+  ( cd "$unzip_dir" && unzip -q "$ipa_path" )
+  plutil -p "$unzip_dir/Payload/${name}.app/Info.plist" 2>/dev/null \
+    | grep -E 'CFBundleShortVersionString|CFBundleVersion|CFBundleIdentifier' || true
+  rm -rf "$unzip_dir"
 
   upload_ipa "$name" "$ipa_path" || { log "UPLOAD FAILED for $name"; return 1; }
   log "Uploaded $name to App Store Connect (build $BUILD_NUMBER)"

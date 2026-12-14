@@ -9,32 +9,32 @@ public struct KeypadView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 7) {
-            HStack(spacing: 7) {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
                 keyButton("C", role: .operation)
                 keyButton("⌫", rawKey: "BACK", role: .operation)
                 keyButton("×", rawKey: "*", role: .operation)
                 keyButton("÷", rawKey: "/", role: .operation)
             }
-            HStack(spacing: 7) {
+            HStack(spacing: 8) {
                 keyButton("7")
                 keyButton("8")
                 keyButton("9")
                 keyButton("−", rawKey: "-", role: .operation)
             }
-            HStack(spacing: 7) {
+            HStack(spacing: 8) {
                 keyButton("4")
                 keyButton("5")
                 keyButton("6")
                 keyButton("+", role: .operation)
             }
-            HStack(spacing: 7) {
+            HStack(spacing: 8) {
                 keyButton("1")
                 keyButton("2")
                 keyButton("3")
                 keyButton(".")
             }
-            HStack(spacing: 7) {
+            HStack(spacing: 8) {
                 keyButton("0")
                 keyButton("00", rawKey: "00")
                 keyButton("=", role: .equals)
@@ -54,7 +54,7 @@ public struct KeypadView: View {
             Text(label)
                 .font(.system(size: role == .operation ? 20 : 19, weight: role == .equals ? .heavy : .bold, design: .rounded))
                 .frame(maxWidth: .infinity)
-                .frame(height: 44)
+                .frame(height: 50)
                 .background(background(for: role))
                 .foregroundColor(foreground(for: role))
                 .cornerRadius(11)

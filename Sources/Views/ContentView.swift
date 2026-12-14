@@ -32,10 +32,10 @@ public struct ContentView: View {
 
     public var body: some View {
         NavigationStack {
-            VStack(spacing: 10) {
+            VStack(spacing: 12) {
                 topHeader
 
-                VStack(spacing: 6) {
+                VStack(spacing: 8) {
                     ForEach(0..<UnitCatalog.rowCodeCount, id: \.self) { idx in
                         let unit = unitStore.unit(for: rowCode(at: idx))
                         UnitRowView(
@@ -58,8 +58,6 @@ public struct ContentView: View {
                     }
                 }
                 .padding(.horizontal, 14)
-
-                Spacer(minLength: 4)
 
                 KeypadView { key in
                     handleKeypad(key)

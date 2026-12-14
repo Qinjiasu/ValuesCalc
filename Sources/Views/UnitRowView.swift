@@ -82,7 +82,7 @@ public struct UnitRowView: View {
                     }
                 }
                 .padding(.horizontal, 9)
-                .frame(width: 140, height: 42)
+                .frame(width: 140, height: 48)
                 .background(Color(UIColor.secondarySystemGroupedBackground))
                 .cornerRadius(11)
                 .overlay(
@@ -108,7 +108,7 @@ public struct UnitRowView: View {
                     }
                 }
                 .padding(.horizontal, 12)
-                .frame(height: 42)
+                .frame(height: 48)
                 .frame(maxWidth: .infinity)
                 .background(Color(UIColor.secondarySystemGroupedBackground))
                 .cornerRadius(11)

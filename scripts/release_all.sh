@@ -110,12 +110,19 @@ repo_for() {
 }
 
 upload_ipa() {
-  local name="$1" ipa="$2" attempt
+  local name="$1" ipa="$2" attempt out
+  out="/tmp/altool-${name}.log"
   for attempt in 1 2 3; do
     log "Uploading $name (attempt $attempt/3)..."
-    if xcrun altool --upload-app --type ios -f "$ipa" \
-         --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"; then
+    xcrun altool --upload-app --type ios -f "$ipa" \
+      --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID" 2>&1 | tee "$out"
+    # altool can exit 0 while still reporting a delivery error, so read its output
+    if grep -q 'UPLOAD SUCCEEDED' "$out" && ! grep -qE 'Failed to upload archive|ERROR: \[ContentDelivery' "$out"; then
       return 0
+    fi
+    if grep -qE 'already been used|bundle version must be higher' "$out"; then
+      log "UPLOAD REJECTED for $name: this build number already exists in App Store Connect"
+      return 1
     fi
     [ "$attempt" -lt 3 ] && sleep $((attempt * 20))
   done
@@ -142,6 +149,8 @@ build_and_upload() {
   local archive_path="/tmp/build-${name}.xcarchive"
   local export_dir="/tmp/export-${name}"
   local export_plist="/tmp/ExportOptions-${name}.plist"
+  local ver_arg=""
+  [ -n "${MARKETING_VERSION_OVERRIDE:-}" ] && ver_arg="MARKETING_VERSION=${MARKETING_VERSION_OVERRIDE}"
   rm -rf "$archive_path" "$export_dir" "$export_plist"
 
   xcodebuild archive \
@@ -156,6 +165,7 @@ build_and_upload() {
     PROVISIONING_PROFILE_SPECIFIER="$profile_name" \
     OTHER_CODE_SIGN_FLAGS="--timestamp" \
     CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+    ${ver_arg:+"$ver_arg"} \
     || { log "ARCHIVE FAILED for $name"; return 1; }
 
   cat > "$export_plist" <<EOF

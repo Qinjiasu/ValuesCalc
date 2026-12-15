@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build, sign and upload the iOS apps to App Store Connect / TestFlight.
-# Apps: ValuesCalc (this repo), SlimClip, SnapBox, DropLedger, BillPulse.
+# Apps: ValuesCalc (this repo), SlimClip, SnapBox, DropLedger, BillPulse, QuakeAid.
 # Requires: SIGNING_KEY secret (passphrase of scripts/signing_bundle.tar.gz.enc).
 # Optional: scripts/APPS.txt (or APPS env) with a comma list to build a subset,
 #           BUILD_NUMBER to override the build number.
@@ -101,6 +101,7 @@ bundle_id_for() {
     SnapBox)    echo "com.qgg.snapbox" ;;
     DropLedger) echo "com.qgg.dropledger" ;;
     BillPulse)  echo "com.qgg.billpulse" ;;
+    QuakeAid)   echo "com.qgg.quakeaid" ;;
   esac
 }
 
@@ -242,7 +243,7 @@ EOF
 }
 
 # ---- select apps ----
-ALL_APPS=(ValuesCalc SlimClip SnapBox DropLedger BillPulse)
+ALL_APPS=(ValuesCalc SlimClip SnapBox DropLedger BillPulse QuakeAid)
 # A subset can be requested without touching the workflow: put names in scripts/APPS.txt
 if [ -z "${APPS:-}" ] && [ -f "$ROOT_DIR/scripts/APPS.txt" ]; then
   APPS="$(tr -d '[:space:]' < "$ROOT_DIR/scripts/APPS.txt")"

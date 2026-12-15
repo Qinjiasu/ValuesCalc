@@ -132,24 +132,6 @@ upload_ipa() {
   return 1
 }
 
-# TEMPORARY (remove after verifying the new compressor): compile and run SlimClip's
-# video-compression self-test on this macOS runner, which uses the same AVFoundation.
-slimclip_selftest() {
-  local dir="$CLONE_BASE/SlimClip" bin="/tmp/slimclip-compression-selftest"
-  [ -d "$dir/Tests/CompressionSelfTest" ] || { log "selftest: Tests/CompressionSelfTest missing, skipped"; return 0; }
-  log "--- SlimClip compressor self-test ---"
-  xcrun swiftc -O -o "$bin" \
-    "$dir/Tests/CompressionSelfTest/main.swift" \
-    "$dir/Sources/Support/L10n.swift" \
-    "$dir/Sources/Support/SCError.swift" \
-    "$dir/Sources/Support/FileStore.swift" \
-    "$dir/Sources/Services/VideoCompressor.swift" || { log "SELFTEST COMPILE FAILED"; return 1; }
-  "$bin"
-  local rc=$?
-  log "SELFTEST EXIT=$rc"
-  return $rc
-}
-
 build_and_upload() {
   local name="$1" repo_dir bundle_id profile_name
   bundle_id="$(bundle_id_for "$name")"
@@ -293,20 +275,10 @@ for app in "${SELECTED[@]}"; do
   fi
 done
 
-selftest_rc=0
-if printf '%s\n' "${SELECTED[@]}" | grep -qx SlimClip; then
-  slimclip_selftest || selftest_rc=1
-fi
-
 log ""
 log "================ SUMMARY (build $BUILD_NUMBER) ================"
 for r in "${results[@]}"; do log "$r"; done
 log "=============================================================="
-
-if [ "$selftest_rc" -ne 0 ]; then
-  log "SLIMCLIP COMPRESSOR SELFTEST FAILED (the uploaded build may still be usable, check the log above)"
-  exit 1
-fi
 
 if [ ${#failed[@]} -gt 0 ]; then
   log "FAILED apps: ${failed[*]}"

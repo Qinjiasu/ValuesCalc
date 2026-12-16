@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build, sign and upload the iOS apps to App Store Connect / TestFlight.
-# Apps: ValuesCalc (this repo), SlimClip, SnapBox, DropLedger, BillPulse, QuakeAid.
+# Apps: ValuesCalc (this repo), SlimClip, SnapBox, DropLedger, BillPulse, QuakeAid,
+#       SimKeep, MustDo, EpochSeal, ParcelGate.
 # Requires: SIGNING_KEY secret (passphrase of scripts/signing_bundle.tar.gz.enc).
 # Optional: scripts/APPS.txt (or APPS env) with a comma list to build a subset,
 #           BUILD_NUMBER to override the build number.
@@ -102,6 +103,20 @@ bundle_id_for() {
     DropLedger) echo "com.qgg.dropledger" ;;
     BillPulse)  echo "com.qgg.billpulse" ;;
     QuakeAid)   echo "com.qgg.quakeaid" ;;
+    SimKeep)    echo "com.qgg.simkeep" ;;
+    MustDo)     echo "com.qgg.mustdo" ;;
+    EpochSeal)  echo "com.qgg.epochseal" ;;
+    ParcelGate) echo "com.qgg.parcelgate" ;;
+  esac
+}
+
+# GitHub repository that holds an app's sources. Mostly the app name itself;
+# ParcelGate's repo is Qinjiasu/ParcelGat (no trailing "e"), cloned into a
+# directory named after the app so the scheme/archive steps stay "ParcelGate".
+repo_slug_for() {
+  case "$1" in
+    ParcelGate) echo "ParcelGat" ;;
+    *)          echo "$1" ;;
   esac
 }
 
@@ -243,7 +258,7 @@ EOF
 }
 
 # ---- select apps ----
-ALL_APPS=(ValuesCalc SlimClip SnapBox DropLedger BillPulse QuakeAid)
+ALL_APPS=(ValuesCalc SlimClip SnapBox DropLedger BillPulse QuakeAid SimKeep MustDo EpochSeal ParcelGate)
 # A subset can be requested without touching the workflow: put names in scripts/APPS.txt
 if [ -z "${APPS:-}" ] && [ -f "$ROOT_DIR/scripts/APPS.txt" ]; then
   APPS="$(tr -d '[:space:]' < "$ROOT_DIR/scripts/APPS.txt")"
@@ -262,8 +277,9 @@ for app in "${SELECTED[@]}"; do
   if [ "$app" != "ValuesCalc" ]; then
     mkdir -p "$CLONE_BASE"
     rm -rf "$CLONE_BASE/$app"
-    log "Cloning Qinjiasu/$app ..."
-    if git clone --depth 1 "https://github.com/Qinjiasu/$app.git" "$CLONE_BASE/$app"; then :; else
+    slug="$(repo_slug_for "$app")"
+    log "Cloning Qinjiasu/$slug -> $CLONE_BASE/$app ..."
+    if git clone --depth 1 "https://github.com/Qinjiasu/$slug.git" "$CLONE_BASE/$app"; then :; else
       results+=("FAIL   $app (clone)"); failed+=("$app"); continue
     fi
   fi

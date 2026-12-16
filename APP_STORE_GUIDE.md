@@ -35,7 +35,7 @@
 - **商品类型**：非消耗型项目（Non-Consumable）
 - **Reference Name**：ValuesCalc Pro Lifetime
 - **Product ID**：`com.qgg.valuescalc.pro.lifetime`
-- **价格等级**：Tier 1（$0.99 美元 / ¥6.00 人民币 / HK$8.00 港币）
+- **价格等级**：Tier 1（$0.99 美元 / ¥8.00 人民币 / HK$8.00 港币）
 - **开启家人共享（Family Sharing）**：勾选“开启”
 - **本地化描述**：
   - 中文：三观计算器 Pro 终身版 —— 一次买断，解锁全部 19+ 种加密代币与全球法币任意自由组合排布、自定义代币・法币・实物单位与无水印导出。

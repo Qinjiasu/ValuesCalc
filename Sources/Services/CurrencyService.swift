@@ -232,51 +232,148 @@ public final class CurrencyService: ObservableObject {
     }
 
     private func fetchSimplePrices(ids: [String]) async throws -> [String: Double] {
-        guard !ids.isEmpty else { throw CurrencyServiceError.badResponse }
-        var components = URLComponents(string: "https://api.coingecko.com/api/v3/simple/price")
-        components?.queryItems = [
-            URLQueryItem(name: "ids", value: ids.joined(separator: ",")),
-            URLQueryItem(name: "vs_currencies", value: "usd")
-        ]
-        guard let url = components?.url else { throw CurrencyServiceError.badResponse }
-        let (data, _) = try await session.data(from: url)
-        let decoded = try JSONDecoder().decode([String: [String: Double]].self, from: data)
-        var prices: [String: Double] = [:]
-        for (id, quotes) in decoded {
-            if let usd = quotes["usd"] {
-                prices[id] = usd
-            }
-        }
-        return prices
+        try await Self.fetchSimplePrices(ids: ids, session: session)
     }
 
     // MARK: - Token search
 
+    /// CoinGecko 与 OKX 现货并行搜；国内网络下 CoinGecko 常超时或被限流（429），
+    /// 任一返回就出结果，两边都连不上才算接口异常。
     public func searchTokens(_ query: String) async throws -> [TokenQuote] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw CurrencyServiceError.emptyQuery }
 
+        let session = self.session
+        async let coinGeckoQuotes = Self.coinGeckoTokenSearch(trimmed, session: session)
+        async let okxQuotes = Self.okxTokenSearch(trimmed, session: session)
+        let (cg, okx) = await (coinGeckoQuotes, okxQuotes)
+
+        // 合并去重：同符号先取 CoinGecko（有全名、按市值排序），再用 OKX 补齐
+        var merged: [TokenQuote] = []
+        var seen = Set<String>()
+        for quote in (cg ?? []) + (okx ?? []) where !seen.contains(quote.symbol) {
+            seen.insert(quote.symbol)
+            merged.append(quote)
+        }
+
+        let needle = trimmed.uppercased()
+        func rank(_ quote: TokenQuote) -> Int {
+            if quote.symbol == needle { return 0 }
+            if quote.symbol.hasPrefix(needle) { return 1 }
+            return 2
+        }
+        merged = merged.enumerated()
+            .sorted { lhs, rhs in
+                let l = rank(lhs.element), r = rank(rhs.element)
+                return l == r ? lhs.offset < rhs.offset : l < r
+            }
+            .map(\.element)
+
+        guard !merged.isEmpty else {
+            if cg == nil && okx == nil {
+                throw CurrencyServiceError.badResponse
+            }
+            throw CurrencyServiceError.noResults
+        }
+        return Array(merged.prefix(8))
+    }
+
+    /// CoinGecko 搜索：先按符号命中度重排，再去查美元价。返回 nil 表示这一路失败。
+    nonisolated private static func coinGeckoTokenSearch(_ query: String, session: URLSession) async -> [TokenQuote]? {
         var components = URLComponents(string: "https://api.coingecko.com/api/v3/search")
-        components?.queryItems = [URLQueryItem(name: "query", value: trimmed)]
-        guard let url = components?.url else { throw CurrencyServiceError.badResponse }
+        components?.queryItems = [URLQueryItem(name: "query", value: query)]
+        guard let url = components?.url else { return nil }
 
-        let (data, _) = try await session.data(from: url)
-        let envelope = try JSONDecoder().decode(TokenSearchEnvelope.self, from: data)
-        let coins = Array(envelope.coins.prefix(8))
-        guard !coins.isEmpty else { throw CurrencyServiceError.noResults }
+        var request = URLRequest(url: url, timeoutInterval: 5)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let (data, response) = try? await session.data(for: request),
+              let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode),
+              let envelope = try? JSONDecoder().decode(TokenSearchEnvelope.self, from: data) else {
+            return nil
+        }
 
-        let prices = try await fetchSimplePrices(ids: coins.map(\.id))
-        let quotes = coins.compactMap { coin -> TokenQuote? in
+        let needle = query.lowercased()
+        let ranked = envelope.coins.prefix(8).enumerated()
+            .sorted { lhs, rhs in
+                let l = coinMatchRank(lhs.element, needle), r = coinMatchRank(rhs.element, needle)
+                return l == r ? lhs.offset < rhs.offset : l < r
+            }
+            .map(\.element)
+        guard !ranked.isEmpty else { return [] }
+
+        guard let prices = try? await fetchSimplePrices(ids: ranked.map(\.id), session: session) else {
+            return nil
+        }
+        let quotes = ranked.compactMap { coin -> TokenQuote? in
             guard let price = prices[coin.id], price > 0 else { return nil }
-            return TokenQuote(
-                id: coin.id,
-                symbol: coin.symbol.uppercased(),
-                name: coin.name,
-                usdPrice: price
+            return TokenQuote(id: coin.id, symbol: coin.symbol.uppercased(), name: coin.name, usdPrice: price)
+        }
+        return quotes
+    }
+
+    nonisolated private static func coinMatchRank(_ coin: TokenSearchEnvelope.Coin, _ needle: String) -> Int {
+        let symbol = coin.symbol.lowercased()
+        let name = coin.name.lowercased()
+        if symbol == needle { return 0 }
+        if symbol.hasPrefix(needle) { return 1 }
+        if name.hasPrefix(needle) { return 2 }
+        return 3
+    }
+
+    /// OKX 公共现货行情兜底：instId 形如 BTC-USDT，取 USDT/USDC 计价的最后成交价。
+    /// 返回 nil 表示这一路失败；返回空数组表示这一路能访问但没有匹配的币。
+    nonisolated private static func okxTokenSearch(_ query: String, session: URLSession) async -> [TokenQuote]? {
+        let needle = query.uppercased().replacingOccurrences(of: " ", with: "")
+        guard !needle.isEmpty,
+              let url = URL(string: "https://www.okx.com/api/v5/market/tickers?instType=SPOT") else {
+            return nil
+        }
+        var request = URLRequest(url: url, timeoutInterval: 6)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let (data, response) = try? await session.data(for: request),
+              let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode),
+              let envelope = try? JSONDecoder().decode(OKXTickerEnvelope.self, from: data) else {
+            return nil
+        }
+
+        var best: [String: (rank: Int, price: Double, isUSDT: Bool)] = [:]
+        for item in envelope.data {
+            let parts = item.instId.split(separator: "-", omittingEmptySubsequences: true)
+            guard parts.count == 2 else { continue }
+            let quote = String(parts[1]).uppercased()
+            guard quote == "USDT" || quote == "USDC" else { continue }
+            let symbol = String(parts[0]).uppercased()
+            guard symbol.contains(needle), let price = Double(item.last), price > 0 else { continue }
+
+            let rank = symbol == needle ? 0 : (symbol.hasPrefix(needle) ? 1 : 2)
+            if let existing = best[symbol] {
+                let mergedRank = min(existing.rank, rank)
+                // USDT 是本位报价，优先于 USDC
+                if existing.isUSDT {
+                    best[symbol] = (mergedRank, existing.price, true)
+                } else {
+                    best[symbol] = (mergedRank, price, quote == "USDT")
+                }
+            } else {
+                best[symbol] = (rank, price, quote == "USDT")
+            }
+        }
+
+        let ordered = best.sorted { lhs, rhs in
+            if lhs.value.rank != rhs.value.rank { return lhs.value.rank < rhs.value.rank }
+            if lhs.key.count != rhs.key.count { return lhs.key.count < rhs.key.count }
+            return lhs.key < rhs.key
+        }
+        return ordered.prefix(8).map { entry in
+            TokenQuote(
+                id: "okx-" + entry.key,
+                symbol: entry.key,
+                name: entry.key + " · OKX 现货",
+                usdPrice: entry.value.price
             )
         }
-        guard !quotes.isEmpty else { throw CurrencyServiceError.noResults }
-        return quotes
     }
 
     /// 把搜索到的代币登记为可用单位并写入实时价。
@@ -325,4 +422,28 @@ private struct TokenSearchEnvelope: Decodable {
         let name: String
     }
     let coins: [Coin]
+}
+
+private extension CurrencyService {
+    /// 静态版本，供并行搜价的非隔离方法复用。
+    nonisolated static func fetchSimplePrices(ids: [String], session: URLSession) async throws -> [String: Double] {
+        guard !ids.isEmpty else { throw CurrencyServiceError.badResponse }
+        var components = URLComponents(string: "https://api.coingecko.com/api/v3/simple/price")
+        components?.queryItems = [
+            URLQueryItem(name: "ids", value: ids.joined(separator: ",")),
+            URLQueryItem(name: "vs_currencies", value: "usd")
+        ]
+        guard let url = components?.url else { throw CurrencyServiceError.badResponse }
+        var request = URLRequest(url: url, timeoutInterval: 5)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let (data, _) = try await session.data(for: request)
+        let decoded = try JSONDecoder().decode([String: [String: Double]].self, from: data)
+        var prices: [String: Double] = [:]
+        for (id, quotes) in decoded {
+            if let usd = quotes["usd"] {
+                prices[id] = usd
+            }
+        }
+        return prices
+    }
 }

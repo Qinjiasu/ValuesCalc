@@ -31,7 +31,7 @@ public struct UnitPickerView: View {
     @State private var isSearching: Bool = false
     @State private var searchError: String?
 
-    @State private var fiatCode: String = ""
+    @State private var fiatQuery: String = ""
 
     @State private var itemName: String = ""
     @State private var itemEmoji: String = "🎁"
@@ -113,7 +113,7 @@ public struct UnitPickerView: View {
                 ForEach(unitStore.units(in: .fiat)) { unit in
                     unitRow(unit)
                 }
-                actionRow(icon: "banknote", title: "自定义法币", desc: "支持 TRY、AED、THB 等 160+ 法币", action: { mode = .fiat })
+                actionRow(icon: "banknote", title: "自定义法币", desc: "中文名 / 英文 / 代码搜 85 种法币", action: { mode = .fiat })
             } header: {
                 sectionHeader("法币", note: "全球 160+ 货币代码")
             }
@@ -319,7 +319,7 @@ public struct UnitPickerView: View {
                     .buttonStyle(PlainButtonStyle())
                 }
 
-                Text("实时价来自 CoinGecko，添加后会记住该代币；点「刷新」可更新报价。")
+                Text("实时价来自 CoinGecko（OKX 现货兜底），添加后会记住该代币；点「刷新」可更新报价。")
                     .font(.system(size: 11))
                     .foregroundColor(.secondary)
             }
@@ -353,43 +353,72 @@ public struct UnitPickerView: View {
 
     private var fiatPanel: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("输入 3 位国际货币代码（如 TRY、AED、THB、CAD、AUD、VND）")
+            VStack(alignment: .leading, spacing: 12) {
+                Text("搜中文名 / 英文名 / 3 位代码（里拉、里亚尔、dirham、TRY、AED）")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(.secondary)
 
-                HStack(spacing: 8) {
-                    TextField("例如 TRY", text: $fiatCode)
-                        .textInputAutocapitalization(.characters)
-                        .autocorrectionDisabled()
-                        .submitLabel(.done)
-                        .padding(.horizontal, 12)
-                        .frame(height: 44)
-                        .background(Color(UIColor.secondarySystemGroupedBackground))
-                        .cornerRadius(11)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 11)
-                                .stroke(Color(UIColor.separator).opacity(0.3), lineWidth: 1)
-                        )
-                        .onChange(of: fiatCode) { _, newValue in
-                            let filtered = String(newValue.uppercased().filter { $0.isLetter }.prefix(3))
-                            if filtered != newValue {
-                                fiatCode = filtered
-                            }
-                        }
+                TextField("例如 土耳其里拉 / TRY", text: $fiatQuery)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .padding(.horizontal, 12)
+                    .frame(height: 44)
+                    .background(Color(UIColor.secondarySystemGroupedBackground))
+                    .cornerRadius(11)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 11)
+                            .stroke(Color(UIColor.separator).opacity(0.3), lineWidth: 1)
+                    )
+                    .onSubmit { addFiat(nil) }
 
-                    Button(action: addFiat) {
-                        Text("添加")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 18)
-                            .frame(height: 44)
-                            .background(Color.orange)
-                            .cornerRadius(11)
-                    }
+                if fiatResults.isEmpty {
+                    Text("没有匹配的法币，换中文名试试，或直接在下面按代码添加。")
+                        .font(.system(size: 12))
+                        .foregroundColor(.secondary)
+                        .padding(.vertical, 4)
                 }
 
-                Text("汇率来自 open.er-api.com 的 160+ 法币表，已刷新过汇率后即可直接添加。")
+                ForEach(fiatResults) { currency in
+                    fiatRow(currency)
+                }
+
+                if let raw = rawFiatCode {
+                    Button {
+                        addFiat(nil)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Circle()
+                                .fill(Color.orange.opacity(0.15))
+                                .frame(width: 28, height: 28)
+                                .overlay(
+                                    Text("💱")
+                                        .font(.system(size: 13))
+                                )
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("按代码添加 \(raw)")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundColor(.primary)
+                                Text("列表未收录时也能取实时汇率")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.secondary)
+                            }
+
+                            Spacer(minLength: 8)
+
+                            Text(fiatRateTag(raw))
+                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                .foregroundColor(.secondary)
+                        }
+                        .padding(.horizontal, 12)
+                        .frame(height: 54)
+                        .background(Color(UIColor.secondarySystemGroupedBackground))
+                        .cornerRadius(12)
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                }
+
+                Text("收录 85 种常用法币（中文名、英文名、拼音、别名都能搜）；列表里没有的，直接输入 3 位代码也能取实时汇率。")
                     .font(.system(size: 11))
                     .foregroundColor(.secondary)
             }
@@ -397,17 +426,78 @@ public struct UnitPickerView: View {
         }
     }
 
-    private func addFiat() {
-        let code = fiatCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        guard code.count >= 2, code.count <= 3 else {
-            showToast("请输入 2～3 位货币代码")
+    private var fiatResults: [FiatCurrency] {
+        FiatCatalog.search(fiatQuery, limit: 14)
+    }
+
+    /// 输入了 3 个字母、且目录里没有同名项时，给一个「按代码添加」的行。
+    private var rawFiatCode: String? {
+        let raw = fiatQuery.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard raw.count == 3, raw.allSatisfy({ $0.isLetter }) else { return nil }
+        if fiatResults.contains(where: { $0.code == raw }) { return nil }
+        return raw
+    }
+
+    private func fiatRateTag(_ code: String) -> String {
+        guard let rate = currencyService.ratesPerUSD[code], rate > 0 else { return "—" }
+        return "1 \(code) ≈ " + UnitItem.priceText(1 / rate)
+    }
+
+    private func fiatRow(_ currency: FiatCurrency) -> some View {
+        let selected = unitStore.rowCodes.indices.contains(rowIndex) && unitStore.rowCodes[rowIndex] == currency.code
+        return Button {
+            addFiat(currency)
+        } label: {
+            HStack(spacing: 12) {
+                Circle()
+                    .fill(Color.orange.opacity(0.15))
+                    .frame(width: 28, height: 28)
+                    .overlay(
+                        Text(currency.flag.isEmpty ? "💱" : currency.flag)
+                            .font(.system(size: 13))
+                    )
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(currency.zh)
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(.primary)
+                    Text("\(currency.code) · \(currency.en)")
+                        .font(.system(size: 12))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 8)
+
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(.orange)
+                } else {
+                    Text(fiatRateTag(currency.code))
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundColor(.secondary)
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 54)
+            .background(Color(UIColor.secondarySystemGroupedBackground))
+            .cornerRadius(12)
+        }
+        .buttonStyle(PlainButtonStyle())
+    }
+
+    private func addFiat(_ currency: FiatCurrency?) {
+        let code = currency?.code ?? fiatQuery.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard code.count == 3, code.allSatisfy({ $0.isLetter }) else {
+            showToast("请输入 3 位国际货币代码")
             return
         }
         guard currencyService.hasRate(code) else {
-            showToast("未找到 \(code)，请先刷新汇率再试")
+            showToast("暂无 \(code) 汇率，请先点刷新再试")
             return
         }
-        let unit = UnitItem(
+        let unit = currency?.unitItem ?? UnitItem(
             code: code,
             name: code + " 法币",
             category: .fiat,

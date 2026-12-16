@@ -25,7 +25,7 @@ public struct ProPaywallView: View {
                         .font(.system(size: 22, weight: .black))
                         .foregroundColor(.primary)
 
-                    Text("¥6.00 / $0.99 终身版 · 一次买断")
+                    Text("¥8.00 / $0.99 终身版 · 一次买断")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundColor(.secondary)
                 }

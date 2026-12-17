@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build, sign and upload the iOS apps to App Store Connect / TestFlight.
 # Apps: ValuesCalc (this repo), SlimClip, SnapBox, DropLedger, BillPulse, QuakeAid,
-#       SimKeep, MustDo, EpochSeal, ParcelGate.
+#       SimKeep, MustDo, EpochSeal, ParcelGate, TapeNFT.
 # Requires: SIGNING_KEY secret (passphrase of scripts/signing_bundle.tar.gz.enc).
 # Optional: scripts/APPS.txt (or APPS env) with a comma list to build a subset,
 #           BUILD_NUMBER to override the build number.
@@ -107,6 +107,16 @@ bundle_id_for() {
     MustDo)     echo "com.qgg.mustdo" ;;
     EpochSeal)  echo "com.qgg.epochseal" ;;
     ParcelGate) echo "com.qgg.parcelgate" ;;
+    TapeNFT)    echo "com.qgg.tapenft" ;;
+  esac
+}
+
+# Name of the App Store provisioning profile as it was created in the developer
+# portal; Xcode matches PROVISIONING_PROFILE_SPECIFIER against it exactly.
+profile_name_for() {
+  case "$1" in
+    TapeNFT) echo "TapeNFT_AppStore" ;;
+    *)       echo "$1 AppStore" ;;
   esac
 }
 
@@ -150,7 +160,7 @@ upload_ipa() {
 build_and_upload() {
   local name="$1" repo_dir bundle_id profile_name
   bundle_id="$(bundle_id_for "$name")"
-  profile_name="$name AppStore"
+  profile_name="$(profile_name_for "$name")"
   repo_dir="$(repo_for "$name")"
 
   log "=========================================="
@@ -258,7 +268,7 @@ EOF
 }
 
 # ---- select apps ----
-ALL_APPS=(ValuesCalc SlimClip SnapBox DropLedger BillPulse QuakeAid SimKeep MustDo EpochSeal ParcelGate)
+ALL_APPS=(ValuesCalc SlimClip SnapBox DropLedger BillPulse QuakeAid SimKeep MustDo EpochSeal ParcelGate TapeNFT)
 # A subset can be requested without touching the workflow: put names in scripts/APPS.txt
 if [ -z "${APPS:-}" ] && [ -f "$ROOT_DIR/scripts/APPS.txt" ]; then
   APPS="$(tr -d '[:space:]' < "$ROOT_DIR/scripts/APPS.txt")"

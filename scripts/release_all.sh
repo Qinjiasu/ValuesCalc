@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build, sign and upload the iOS apps to App Store Connect / TestFlight.
 # Apps: ValuesCalc (this repo), SlimClip, SnapBox, DropLedger, BillPulse, QuakeAid,
-#       SimKeep, MustDo, EpochSeal, ParcelGate, TapeNFT.
+#       SimKeep, MustDo, EpochSeal, ParcelGate, TapeNFT, GlobeLive.
 # Requires: SIGNING_KEY secret (passphrase of scripts/signing_bundle.tar.gz.enc).
 # Optional: scripts/APPS.txt (or APPS env) with a comma list to build a subset,
 #           BUILD_NUMBER to override the build number.
@@ -108,6 +108,7 @@ bundle_id_for() {
     EpochSeal)  echo "com.qgg.epochseal" ;;
     ParcelGate) echo "com.qgg.parcelgate" ;;
     TapeNFT)    echo "com.qgg.tapenft" ;;
+    GlobeLive)  echo "com.qgg.globelive" ;;
   esac
 }
 
@@ -116,6 +117,7 @@ bundle_id_for() {
 profile_name_for() {
   case "$1" in
     TapeNFT) echo "TapeNFT_AppStore" ;;
+    GlobeLive) echo "GlobeLive AppStore" ;;
     *)       echo "$1 AppStore" ;;
   esac
 }
@@ -268,7 +270,7 @@ EOF
 }
 
 # ---- select apps ----
-ALL_APPS=(ValuesCalc SlimClip SnapBox DropLedger BillPulse QuakeAid SimKeep MustDo EpochSeal ParcelGate TapeNFT)
+ALL_APPS=(ValuesCalc SlimClip SnapBox DropLedger BillPulse QuakeAid SimKeep MustDo EpochSeal ParcelGate TapeNFT GlobeLive)
 # A subset can be requested without touching the workflow: put names in scripts/APPS.txt
 if [ -z "${APPS:-}" ] && [ -f "$ROOT_DIR/scripts/APPS.txt" ]; then
   APPS="$(tr -d '[:space:]' < "$ROOT_DIR/scripts/APPS.txt")"

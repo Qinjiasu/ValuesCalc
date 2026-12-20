@@ -2,7 +2,7 @@
 # Build, sign and upload the iOS apps to App Store Connect / TestFlight.
 # Apps: ValuesCalc (this repo), SlimClip, SnapBox, DropLedger, BillPulse, QuakeAid,
 #       SimKeep, MustDo, EpochSeal, ParcelGate, TapeNFT, GlobeLive, GlobeLiveCN, HerCare,
-#       ShotCraft, DocLite, ShiftPay.
+#       ShotCraft, DocLite, ShiftPay, ClassKeep.
 # Requires: SIGNING_KEY secret (passphrase of scripts/signing_bundle.tar.gz.enc).
 # Optional: scripts/APPS.txt (or APPS env) with a comma list to build a subset,
 #           BUILD_NUMBER to override the build number.
@@ -47,6 +47,7 @@ if [ -z "${BUILD_NUMBER:-}" ]; then
     ShotCraft) BUILD_NUMBER="441" ;;
     DocLite)   BUILD_NUMBER="451" ;;
     ShiftPay)  BUILD_NUMBER="461" ;;
+    ClassKeep) BUILD_NUMBER="471" ;;
   esac
 fi
 if [ -z "${BUILD_NUMBER:-}" ]; then
@@ -124,6 +125,7 @@ bundle_id_for() {
     ShotCraft)  echo "com.qgg.shotcraft" ;;
     DocLite)    echo "com.qgg.doclite" ;;
     ShiftPay)   echo "com.qgg.shiftpay" ;;
+    ClassKeep)  echo "com.qgg.classkeep" ;;
   esac
 }
 
@@ -135,6 +137,7 @@ profile_name_for() {
     GlobeLive) echo "GlobeLive AppStore" ;;
     GlobeLiveCN) echo "GlobeLiveCN AppStore" ;;
     HerCare)    echo "HerCare AppStore" ;;
+    ClassKeep)  echo "ClassKeep AppStore" ;;
     *)       echo "$1 AppStore" ;;
   esac
 }
@@ -287,7 +290,7 @@ EOF
 }
 
 # ---- select apps ----
-ALL_APPS=(ValuesCalc SlimClip SnapBox DropLedger BillPulse QuakeAid SimKeep MustDo EpochSeal ParcelGate TapeNFT GlobeLive GlobeLiveCN HerCare ShotCraft DocLite ShiftPay)
+ALL_APPS=(ValuesCalc SlimClip SnapBox DropLedger BillPulse QuakeAid SimKeep MustDo EpochSeal ParcelGate TapeNFT GlobeLive GlobeLiveCN HerCare ShotCraft DocLite ShiftPay ClassKeep)
 # A subset can be requested without touching the workflow: put names in scripts/APPS.txt
 if [ -z "${APPS:-}" ] && [ -f "$ROOT_DIR/scripts/APPS.txt" ]; then
   APPS="$(tr -d '[:space:]' < "$ROOT_DIR/scripts/APPS.txt")"

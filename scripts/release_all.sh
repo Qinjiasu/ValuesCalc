@@ -2,7 +2,7 @@
 # Build, sign and upload the iOS apps to App Store Connect / TestFlight.
 # Apps: ValuesCalc (this repo), SlimClip, SnapBox, DropLedger, BillPulse, QuakeAid,
 #       SimKeep, MustDo, EpochSeal, ParcelGate, TapeNFT, GlobeLive, GlobeLiveCN, HerCare,
-#       ShotCraft.
+#       ShotCraft, DocLite.
 # Requires: SIGNING_KEY secret (passphrase of scripts/signing_bundle.tar.gz.enc).
 # Optional: scripts/APPS.txt (or APPS env) with a comma list to build a subset,
 #           BUILD_NUMBER to override the build number.
@@ -43,9 +43,10 @@ select_xcode || true
 if [ -z "${BUILD_NUMBER:-}" ]; then
   # One-off: ShotCraft ships as build 441 (run 44 was consumed by a housekeeping push).
   _ap="$(tr -d '[:space:]' < "$ROOT_DIR/scripts/APPS.txt" 2>/dev/null || true)"
-  if [ "${APPS:-$_ap}" = "ShotCraft" ]; then
-    BUILD_NUMBER="441"
-  fi
+  case "${APPS:-$_ap}" in
+    ShotCraft) BUILD_NUMBER="441" ;;
+    DocLite)   BUILD_NUMBER="451" ;;
+  esac
 fi
 if [ -z "${BUILD_NUMBER:-}" ]; then
   BUILD_NUMBER="$(( ${GITHUB_RUN_NUMBER:-1} * 10 + ${GITHUB_RUN_ATTEMPT:-1} ))"
@@ -120,6 +121,7 @@ bundle_id_for() {
     GlobeLiveCN) echo "com.qgg.globelivecn" ;;
     HerCare)    echo "com.qgg.hercare" ;;
     ShotCraft)  echo "com.qgg.shotcraft" ;;
+    DocLite)    echo "com.qgg.doclite" ;;
   esac
 }
 
@@ -283,7 +285,7 @@ EOF
 }
 
 # ---- select apps ----
-ALL_APPS=(ValuesCalc SlimClip SnapBox DropLedger BillPulse QuakeAid SimKeep MustDo EpochSeal ParcelGate TapeNFT GlobeLive GlobeLiveCN HerCare ShotCraft)
+ALL_APPS=(ValuesCalc SlimClip SnapBox DropLedger BillPulse QuakeAid SimKeep MustDo EpochSeal ParcelGate TapeNFT GlobeLive GlobeLiveCN HerCare ShotCraft DocLite)
 # A subset can be requested without touching the workflow: put names in scripts/APPS.txt
 if [ -z "${APPS:-}" ] && [ -f "$ROOT_DIR/scripts/APPS.txt" ]; then
   APPS="$(tr -d '[:space:]' < "$ROOT_DIR/scripts/APPS.txt")"

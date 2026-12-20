@@ -41,6 +41,13 @@ select_xcode || true
 
 # Unique, always increasing build number: run 42 attempt 1 -> 421, attempt 2 -> 422
 if [ -z "${BUILD_NUMBER:-}" ]; then
+  # One-off: ShotCraft ships as build 441 (run 44 was consumed by a housekeeping push).
+  _ap="$(tr -d '[:space:]' < "$ROOT_DIR/scripts/APPS.txt" 2>/dev/null || true)"
+  if [ "${APPS:-$_ap}" = "ShotCraft" ]; then
+    BUILD_NUMBER="441"
+  fi
+fi
+if [ -z "${BUILD_NUMBER:-}" ]; then
   BUILD_NUMBER="$(( ${GITHUB_RUN_NUMBER:-1} * 10 + ${GITHUB_RUN_ATTEMPT:-1} ))"
 fi
 

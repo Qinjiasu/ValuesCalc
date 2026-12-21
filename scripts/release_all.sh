@@ -47,7 +47,7 @@ if [ -z "${BUILD_NUMBER:-}" ]; then
     ShotCraft) BUILD_NUMBER="441" ;;
     DocLite)   BUILD_NUMBER="451" ;;
     ShiftPay)  BUILD_NUMBER="461" ;;
-    ClassKeep) BUILD_NUMBER="471" ;;
+    ClassKeep) BUILD_NUMBER="472" ;;
   esac
 fi
 if [ -z "${BUILD_NUMBER:-}" ]; then

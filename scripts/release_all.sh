@@ -315,12 +315,7 @@ for app in "${SELECTED[@]}"; do
     slug="$(repo_slug_for "$app")"
     log "Cloning Qinjiasu/$slug -> $CLONE_BASE/$app ..."
     if git clone --depth 1 "https://github.com/Qinjiasu/$slug.git" "$CLONE_BASE/$app"; then :; else
-      # BossCast: the repo was first created as Qinjiasu/-BossCast (leading hyphen) and may be renamed later.
-      if [ "$app" = "BossCast" ] && git clone --depth 1 "https://github.com/Qinjiasu/-BossCast.git" "$CLONE_BASE/$app"; then
-        log "Cloned fallback Qinjiasu/-BossCast"
-      else
-        results+=("FAIL   $app (clone)"); failed+=("$app"); continue
-      fi
+      results+=("FAIL   $app (clone)"); failed+=("$app"); continue
     fi
   fi
 

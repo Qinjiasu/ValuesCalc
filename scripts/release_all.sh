@@ -2,7 +2,7 @@
 # Build, sign and upload the iOS apps to App Store Connect / TestFlight.
 # Apps: ValuesCalc (this repo), SlimClip, SnapBox, DropLedger, BillPulse, QuakeAid,
 #       SimKeep, MustDo, EpochSeal, ParcelGate, TapeNFT, GlobeLive, GlobeLiveCN, HerCare,
-#       ShotCraft, DocLite, ShiftPay, ClassKeep, BossCast, DayBell.
+#       ShotCraft, DocLite, ShiftPay, ClassKeep, BossCast, DayBell, BEMPulse.
 # Requires: SIGNING_KEY secret (passphrase of scripts/signing_bundle.tar.gz.enc).
 # Optional: scripts/APPS.txt (or APPS env) with a comma list to build a subset,
 #           BUILD_NUMBER to override the build number.
@@ -50,6 +50,7 @@ if [ -z "${BUILD_NUMBER:-}" ]; then
     ClassKeep) BUILD_NUMBER="472" ;;
     BossCast)  BUILD_NUMBER="481" ;;
     DayBell)   BUILD_NUMBER="491" ;;
+    BEMPulse)  BUILD_NUMBER="501" ;;
   esac
 fi
 if [ -z "${BUILD_NUMBER:-}" ]; then
@@ -130,6 +131,7 @@ bundle_id_for() {
     ClassKeep)  echo "com.qgg.classkeep" ;;
     BossCast)   echo "com.qgg.bosscast" ;;
     DayBell)    echo "com.qgg.daybell" ;;
+    BEMPulse)   echo "com.qgg.bempulse" ;;
   esac
 }
 
@@ -144,7 +146,88 @@ profile_name_for() {
     ClassKeep)  echo "ClassKeep AppStore" ;;
     BossCast)   echo "BossCast AppStore" ;;
     DayBell)    echo "DayBell AppStore" ;;
+    BEMPulse)   echo "BEMPulse AppStore" ;;
     *)       echo "$1 AppStore" ;;
+  esac
+}
+
+# Multi-target apps (main app + embedded extension) need one provisioning profile
+# per bundle id. The main bundle id maps to profile_name_for; extra bundles are
+# listed here as "bundleId=ProfileName,...".
+extra_profiles_for() {
+  case "$1" in
+    BEMPulse) echo "com.qgg.bempulse.widget=BEMPulseWidget AppStore" ;;
+  esac
+}
+
+# Patch the generated Xcode project so every target carries its own provisioning
+# profile. Command-line build settings override ALL targets, so multi-target apps
+# cannot use the single global PROVISIONING_PROFILE_SPECIFIER override.
+patch_multi_target_profiles() {
+  local pbxproj="$1" mapping="$2"
+  python3 - "$pbxproj" "$mapping" <<'PY'
+import re, sys
+
+path, mapping = sys.argv[1], sys.argv[2]
+pairs = [tuple(item.split('=', 1)) for item in mapping.split(',') if '=' in item]
+with open(path, 'r', encoding='utf-8') as f:
+    text = f.read()
+
+block_re = re.compile(r'buildSettings = \{[^}]*\};')
+problems = []
+
+
+def patch_block(match):
+    block = match.group(0)
+    for bundle_id, profile in pairs:
+        bid_re = re.compile(r'PRODUCT_BUNDLE_IDENTIFIER = "?%s"?;' % re.escape(bundle_id))
+        bid_match = bid_re.search(block)
+        if not bid_match:
+            continue
+        line = 'PROVISIONING_PROFILE_SPECIFIER = "%s";' % profile
+        if 'PROVISIONING_PROFILE_SPECIFIER = ' in block:
+            block = re.sub(r'PROVISIONING_PROFILE_SPECIFIER = [^;]*;', line, block, count=1)
+        else:
+            block = block.replace(bid_match.group(0), bid_match.group(0) + '\n\t\t\t\t' + line, 1)
+    return block
+
+
+new_text = block_re.sub(patch_block, text)
+for bundle_id, profile in pairs:
+    bid_re = re.compile(r'PRODUCT_BUNDLE_IDENTIFIER = "?%s"?;' % re.escape(bundle_id))
+    want = 'PROVISIONING_PROFILE_SPECIFIER = "%s";' % profile
+    found = 0
+    for m in block_re.finditer(new_text):
+        block = m.group(0)
+        if bid_re.search(block):
+            found += 1
+            if want not in block:
+                problems.append('%s missing profile in one build configuration' % bundle_id)
+    if found == 0:
+        problems.append('no build configuration found for %s' % bundle_id)
+    print('patched %s -> %s (%d build configurations)' % (bundle_id, profile, found))
+
+if problems:
+    print('ERROR: ' + '; '.join(problems), file=sys.stderr)
+    sys.exit(1)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(new_text)
+PY
+}
+
+# Distribution-only entitlement adjustments done in the CI checkout (never committed).
+prepare_multi_target_distribution() {
+  local name="$1" repo_dir="$2"
+  case "$name" in
+    BEMPulse)
+      # The IOS_APP_STORE profile carries aps-environment=production; the repo keeps
+      # "development" for local debug runs, so flip it in the CI checkout only.
+      local ent="$repo_dir/BEMPulse/BEMPulse.entitlements"
+      if [ -f "$ent" ] && grep -q '<string>development</string>' "$ent"; then
+        sed -i '' 's|<string>development</string>|<string>production</string>|' "$ent"
+        log "BEMPulse: switched aps-environment to production for App Store signing"
+      fi
+      ;;
   esac
 }
 
@@ -154,6 +237,7 @@ profile_name_for() {
 repo_slug_for() {
   case "$1" in
     ParcelGate) echo "ParcelGat" ;;
+    BEMPulse)   echo "bem-pulse" ;;
     *)          echo "$1" ;;
   esac
 }
@@ -185,10 +269,19 @@ upload_ipa() {
   return 1
 }
 
+run_archive() {
+  if [ -n "${ARCHIVE_PROFILE_SPECIFIER:-}" ]; then
+    xcodebuild archive "$@" PROVISIONING_PROFILE_SPECIFIER="$ARCHIVE_PROFILE_SPECIFIER"
+  else
+    xcodebuild archive "$@"
+  fi
+}
+
 build_and_upload() {
-  local name="$1" repo_dir bundle_id profile_name
+  local name="$1" repo_dir bundle_id profile_name extra_profiles
   bundle_id="$(bundle_id_for "$name")"
   profile_name="$(profile_name_for "$name")"
+  extra_profiles="$(extra_profiles_for "$name")"
   repo_dir="$(repo_for "$name")"
 
   log "=========================================="
@@ -197,6 +290,12 @@ build_and_upload() {
   cd "$repo_dir" || return 1
 
   xcodegen generate || { log "xcodegen failed for $name"; return 1; }
+
+  if [ -n "$extra_profiles" ]; then
+    prepare_multi_target_distribution "$name" "$repo_dir" || return 1
+    patch_multi_target_profiles "${name}.xcodeproj/project.pbxproj" "${bundle_id}=${profile_name},${extra_profiles}" \
+      || { log "PROFILE PATCH FAILED for $name"; return 1; }
+  fi
 
   log "--- resolved build settings for $name ---"
   xcodebuild -project "${name}.xcodeproj" -scheme "$name" -configuration Release -showBuildSettings 2>/dev/null \
@@ -209,7 +308,9 @@ build_and_upload() {
   [ -n "${MARKETING_VERSION_OVERRIDE:-}" ] && ver_arg="MARKETING_VERSION=${MARKETING_VERSION_OVERRIDE}"
   rm -rf "$archive_path" "$export_dir" "$export_plist"
 
-  xcodebuild archive \
+  ARCHIVE_PROFILE_SPECIFIER=""
+  [ -z "$extra_profiles" ] && ARCHIVE_PROFILE_SPECIFIER="$profile_name"
+  run_archive \
     -project "${name}.xcodeproj" \
     -scheme "$name" \
     -destination "generic/platform=iOS" \
@@ -218,11 +319,23 @@ build_and_upload() {
     CODE_SIGN_STYLE=Manual \
     DEVELOPMENT_TEAM="$TEAM_ID" \
     CODE_SIGN_IDENTITY="Apple Distribution" \
-    PROVISIONING_PROFILE_SPECIFIER="$profile_name" \
     OTHER_CODE_SIGN_FLAGS="--timestamp" \
     CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
     ${ver_arg:+"$ver_arg"} \
     || { log "ARCHIVE FAILED for $name"; return 1; }
+
+  local extra_prov_entries="" extra_item key profile_val remaining
+  remaining="$extra_profiles"
+  while [ -n "$remaining" ]; do
+    extra_item="${remaining%%,*}"
+    if [ "$extra_item" = "$remaining" ]; then remaining=""; else remaining="${remaining#*,}"; fi
+    [ -n "$extra_item" ] || continue
+    key="${extra_item%%=*}"
+    profile_val="${extra_item#*=}"
+    extra_prov_entries="${extra_prov_entries}    <key>${key}</key>
+    <string>${profile_val}</string>
+"
+  done
 
   cat > "$export_plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -241,7 +354,7 @@ build_and_upload() {
   <dict>
     <key>${bundle_id}</key>
     <string>${profile_name}</string>
-  </dict>
+${extra_prov_entries}  </dict>
   <key>uploadSymbols</key>
   <true/>
   <key>stripSwiftSymbols</key>
@@ -296,7 +409,7 @@ EOF
 }
 
 # ---- select apps ----
-ALL_APPS=(ValuesCalc SlimClip SnapBox DropLedger BillPulse QuakeAid SimKeep MustDo EpochSeal ParcelGate TapeNFT GlobeLive GlobeLiveCN HerCare ShotCraft DocLite ShiftPay ClassKeep BossCast DayBell)
+ALL_APPS=(ValuesCalc SlimClip SnapBox DropLedger BillPulse QuakeAid SimKeep MustDo EpochSeal ParcelGate TapeNFT GlobeLive GlobeLiveCN HerCare ShotCraft DocLite ShiftPay ClassKeep BossCast DayBell BEMPulse)
 # A subset can be requested without touching the workflow: put names in scripts/APPS.txt
 if [ -z "${APPS:-}" ] && [ -f "$ROOT_DIR/scripts/APPS.txt" ]; then
   APPS="$(tr -d '[:space:]' < "$ROOT_DIR/scripts/APPS.txt")"

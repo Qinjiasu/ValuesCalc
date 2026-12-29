@@ -428,10 +428,20 @@ for app in "${SELECTED[@]}"; do
   if [ "$app" != "ValuesCalc" ]; then
     mkdir -p "$CLONE_BASE"
     rm -rf "$CLONE_BASE/$app"
-    slug="$(repo_slug_for "$app")"
-    log "Cloning Qinjiasu/$slug -> $CLONE_BASE/$app ..."
-    if git clone --depth 1 "https://github.com/Qinjiasu/$slug.git" "$CLONE_BASE/$app"; then :; else
-      results+=("FAIL   $app (clone)"); failed+=("$app"); continue
+    if [ -f "$WORK_DIR/sources/${app}.tar.gz" ]; then
+      # A private repo cannot be cloned anonymously from a runner, so its source
+      # snapshot travels inside the encrypted signing bundle (sources/<App>.tar.gz).
+      log "Extracting bundled source for $app -> $CLONE_BASE/$app ..."
+      mkdir -p "$CLONE_BASE/$app"
+      if tar -xzf "$WORK_DIR/sources/${app}.tar.gz" -C "$CLONE_BASE/$app"; then :; else
+        results+=("FAIL   $app (source)"); failed+=("$app"); continue
+      fi
+    else
+      slug="$(repo_slug_for "$app")"
+      log "Cloning Qinjiasu/$slug -> $CLONE_BASE/$app ..."
+      if git clone --depth 1 "https://github.com/Qinjiasu/$slug.git" "$CLONE_BASE/$app"; then :; else
+        results+=("FAIL   $app (clone)"); failed+=("$app"); continue
+      fi
     fi
   fi
 

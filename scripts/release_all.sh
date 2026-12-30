@@ -50,8 +50,8 @@ if [ -z "${BUILD_NUMBER:-}" ]; then
     ClassKeep) BUILD_NUMBER="472" ;;
     BossCast)  BUILD_NUMBER="481" ;;
     DayBell)   BUILD_NUMBER="491" ;;
-    BEMPulse)  BUILD_NUMBER="504" ;;
-    JinWu)     BUILD_NUMBER="511" ;;
+    BEMPulse)  BUILD_NUMBER="505" ;;
+    JinWu)     BUILD_NUMBER="512" ;;
   esac
 fi
 if [ -z "${BUILD_NUMBER:-}" ]; then

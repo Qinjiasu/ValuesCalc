@@ -2,7 +2,7 @@
 # Build, sign and upload the iOS apps to App Store Connect / TestFlight.
 # Apps: ValuesCalc (this repo), SlimClip, SnapBox, DropLedger, BillPulse, QuakeAid,
 #       SimKeep, MustDo, EpochSeal, ParcelGate, TapeNFT, GlobeLive, GlobeLiveCN, HerCare,
-#       ShotCraft, DocLite, ShiftPay, ClassKeep, BossCast, DayBell, BEMPulse.
+#       ShotCraft, DocLite, ShiftPay, ClassKeep, BossCast, DayBell, BEMPulse, JinWu.
 # Requires: SIGNING_KEY secret (passphrase of scripts/signing_bundle.tar.gz.enc).
 # Optional: scripts/APPS.txt (or APPS env) with a comma list to build a subset,
 #           BUILD_NUMBER to override the build number.
@@ -51,6 +51,7 @@ if [ -z "${BUILD_NUMBER:-}" ]; then
     BossCast)  BUILD_NUMBER="481" ;;
     DayBell)   BUILD_NUMBER="491" ;;
     BEMPulse)  BUILD_NUMBER="504" ;;
+    JinWu)     BUILD_NUMBER="511" ;;
   esac
 fi
 if [ -z "${BUILD_NUMBER:-}" ]; then
@@ -132,6 +133,7 @@ bundle_id_for() {
     BossCast)   echo "com.qgg.bosscast" ;;
     DayBell)    echo "com.qgg.daybell" ;;
     BEMPulse)   echo "com.qgg.bempulse" ;;
+    JinWu)      echo "com.qgg.jinwu" ;;
   esac
 }
 
@@ -147,6 +149,7 @@ profile_name_for() {
     BossCast)   echo "BossCast AppStore" ;;
     DayBell)    echo "DayBell AppStore" ;;
     BEMPulse)   echo "BEMPulse AppStore" ;;
+    JinWu)      echo "JinWu AppStore" ;;
     *)       echo "$1 AppStore" ;;
   esac
 }
@@ -157,6 +160,7 @@ profile_name_for() {
 extra_profiles_for() {
   case "$1" in
     BEMPulse) echo "com.qgg.bempulse.widget=BEMPulseWidget AppStore" ;;
+    JinWu) echo "com.qgg.jinwu.widget=JinWuWidget AppStore" ;;
   esac
 }
 
@@ -228,6 +232,14 @@ prepare_multi_target_distribution() {
         log "BEMPulse: switched aps-environment to production for App Store signing"
       fi
       ;;
+    JinWu)
+      # Same as BEMPulse: the IOS_APP_STORE profile carries aps-environment=production.
+      local ent="$repo_dir/JinWu/JinWu.entitlements"
+      if [ -f "$ent" ] && grep -q '<string>development</string>' "$ent"; then
+        sed -i '' 's|<string>development</string>|<string>production</string>|' "$ent"
+        log "JinWu: switched aps-environment to production for App Store signing"
+      fi
+      ;;
   esac
 }
 
@@ -238,6 +250,7 @@ repo_slug_for() {
   case "$1" in
     ParcelGate) echo "ParcelGat" ;;
     BEMPulse)   echo "bem-pulse" ;;
+    JinWu)      echo "jin-wu" ;;
     *)          echo "$1" ;;
   esac
 }
@@ -409,7 +422,7 @@ EOF
 }
 
 # ---- select apps ----
-ALL_APPS=(ValuesCalc SlimClip SnapBox DropLedger BillPulse QuakeAid SimKeep MustDo EpochSeal ParcelGate TapeNFT GlobeLive GlobeLiveCN HerCare ShotCraft DocLite ShiftPay ClassKeep BossCast DayBell BEMPulse)
+ALL_APPS=(ValuesCalc SlimClip SnapBox DropLedger BillPulse QuakeAid SimKeep MustDo EpochSeal ParcelGate TapeNFT GlobeLive GlobeLiveCN HerCare ShotCraft DocLite ShiftPay ClassKeep BossCast DayBell BEMPulse JinWu)
 # A subset can be requested without touching the workflow: put names in scripts/APPS.txt
 if [ -z "${APPS:-}" ] && [ -f "$ROOT_DIR/scripts/APPS.txt" ]; then
   APPS="$(tr -d '[:space:]' < "$ROOT_DIR/scripts/APPS.txt")"

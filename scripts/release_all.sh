@@ -2,7 +2,7 @@
 # Build, sign and upload the iOS apps to App Store Connect / TestFlight.
 # Apps: ValuesCalc (this repo), SlimClip, SnapBox, DropLedger, BillPulse, QuakeAid,
 #       SimKeep, MustDo, EpochSeal, ParcelGate, TapeNFT, GlobeLive, GlobeLiveCN, HerCare,
-#       ShotCraft, DocLite, ShiftPay, ClassKeep, BossCast, DayBell, BEMPulse, JinWu.
+#       ShotCraft, DocLite, ShiftPay, ClassKeep, BossCast, DayBell, BEMPulse, JinWu, ShuHai.
 # Requires: SIGNING_KEY secret (passphrase of scripts/signing_bundle.tar.gz.enc).
 # Optional: scripts/APPS.txt (or APPS env) with a comma list to build a subset,
 #           BUILD_NUMBER to override the build number.
@@ -52,6 +52,7 @@ if [ -z "${BUILD_NUMBER:-}" ]; then
     DayBell)   BUILD_NUMBER="491" ;;
     BEMPulse)  BUILD_NUMBER="506" ;;
     JinWu)     BUILD_NUMBER="513" ;;
+    ShuHai)    BUILD_NUMBER="514" ;;
   esac
 fi
 if [ -z "${BUILD_NUMBER:-}" ]; then
@@ -134,6 +135,7 @@ bundle_id_for() {
     DayBell)    echo "com.qgg.daybell" ;;
     BEMPulse)   echo "com.qgg.bempulse" ;;
     JinWu)      echo "com.qgg.jinwu" ;;
+    ShuHai)     echo "com.qgg.shuhai" ;;
   esac
 }
 
@@ -150,6 +152,7 @@ profile_name_for() {
     DayBell)    echo "DayBell AppStore" ;;
     BEMPulse)   echo "BEMPulse AppStore" ;;
     JinWu)      echo "JinWu AppStore" ;;
+    ShuHai)     echo "ShuHai AppStore" ;;
     *)       echo "$1 AppStore" ;;
   esac
 }
@@ -251,6 +254,7 @@ repo_slug_for() {
     ParcelGate) echo "ParcelGat" ;;
     BEMPulse)   echo "bem-pulse" ;;
     JinWu)      echo "jin-wu" ;;
+    ShuHai)     echo "shu-hai" ;;
     *)          echo "$1" ;;
   esac
 }
@@ -422,7 +426,7 @@ EOF
 }
 
 # ---- select apps ----
-ALL_APPS=(ValuesCalc SlimClip SnapBox DropLedger BillPulse QuakeAid SimKeep MustDo EpochSeal ParcelGate TapeNFT GlobeLive GlobeLiveCN HerCare ShotCraft DocLite ShiftPay ClassKeep BossCast DayBell BEMPulse JinWu)
+ALL_APPS=(ValuesCalc SlimClip SnapBox DropLedger BillPulse QuakeAid SimKeep MustDo EpochSeal ParcelGate TapeNFT GlobeLive GlobeLiveCN HerCare ShotCraft DocLite ShiftPay ClassKeep BossCast DayBell BEMPulse JinWu ShuHai)
 # A subset can be requested without touching the workflow: put names in scripts/APPS.txt
 if [ -z "${APPS:-}" ] && [ -f "$ROOT_DIR/scripts/APPS.txt" ]; then
   APPS="$(tr -d '[:space:]' < "$ROOT_DIR/scripts/APPS.txt")"

@@ -51,7 +51,7 @@ if [ -z "${BUILD_NUMBER:-}" ]; then
     BossCast)  BUILD_NUMBER="481" ;;
     DayBell)   BUILD_NUMBER="491" ;;
     BEMPulse)  BUILD_NUMBER="506" ;;
-    JinWu)     BUILD_NUMBER="513" ;;
+    JinWu)     BUILD_NUMBER="514" ;;
     ShuHai)    BUILD_NUMBER="514" ;;
   esac
 fi
